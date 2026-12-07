@@ -51,24 +51,39 @@ Stable handles in the app:
 - visible empty-state text `No books yet`
 - bundle id `com.ryantss.duoreader`
 
-The UI test `LibraryScreenTests.testEmptyLibrary` launches the app and asserts those handles. `verify.sh` runs that test, folds the simulator closed with `hinge -d <udid> close` so the cover display hosts the UI, then rotates with `hinge -d <udid> orient portrait` and `hinge -d <udid> orient landscape-left`.
+The UI test `LibraryScreenTests.testEmptyLibrary` launches the app and asserts those handles. `verify.sh` runs that test, then captures two postures.
 
-`simctl ui` on Xcode 27.1 has no orientation command. `devicectl device orientation set` reports success and does not rotate iPhone Duo. `hinge` sends the Device Hub orientation event. Install it with `brew install artemnovichkov/tap/hinge`. `verify.sh` does that when `hinge` is missing and Homebrew is present.
+Folded cover (`hinge -d <udid> close`, active display `LCD`):
 
-iPhone Duo has two displays. `xcrun simctl io booted screenshot` without `--display` fails with `Invalid argument`. The script adds `--display` for the display `hinge posture --json` marks active (the cover is `LCD`, the inner display is `LCD-1`). When exactly one simulator is booted, the device argument is `booted`. Otherwise the script passes the iPhone Duo udid.
+- portrait `library-portrait.png` at 1398x2034
+- landscape `library-landscape.png` at 2034x1398
+- `library-rotate.mp4` across that rotation
+
+Unfolded inner display (`hinge -d <udid> open`, active display `LCD-1`):
+
+- portrait `library-inner-portrait.png` at 1878x2670
+- landscape `library-inner-landscape.png` at 2670x1878
+
+`hinge posture --json` must name that display before the screenshot. If `open` leaves the UI on `LCD`, the script exits non-zero and writes the posture into `summary.txt`. It does not copy the cover screenshot and call it the inner display.
+
+`simctl ui` on Xcode 27.1 has no orientation command. `devicectl device orientation set` reports success and does not rotate iPhone Duo. `hinge` 0.3.1 sends the Device Hub orientation event. `verify.sh` installs that pin from `scripts/ci/homebrew/hinge.rb` (homebrew-tap commit `a6279e7a5118e595b3342791658586373f021ff7`).
+
+iPhone Duo has two displays. `xcrun simctl io booted screenshot` without `--display` fails with `Invalid argument`. The script passes `--display` for the display that is active. When exactly one simulator is booted, the device argument is `booted`. Otherwise the script passes the iPhone Duo udid.
 
 ## Evidence
 
 `verify.sh` writes proof to `artifacts/verify/` (gitignored):
 
-- `library-portrait.png` - portrait framebuffer, taller than it is wide
-- `library-landscape.png` - landscape framebuffer, wider than it is tall
-- `library-rotate.mp4` - short `simctl io recordVideo` clip that covers the rotation
-- `summary.txt` - `PASS` / `FAIL` lines and the simulator name, runtime, and udid
-- `device.txt` - `device`, `runtime`, and `udid`
+- `library-portrait.png` - folded cover, 1398x2034
+- `library-landscape.png` - folded cover, 2034x1398
+- `library-inner-portrait.png` - unfolded inner display, 1878x2670
+- `library-inner-landscape.png` - unfolded inner display, 2670x1878
+- `library-rotate.mp4` - cover rotation, with the static tail removed and timestamps rewritten so none are negative
+- `summary.txt` - `PASS` / `FAIL` lines, the simulator, and the active display for each posture
+- `device.txt` - `device`, `runtime`, `udid`, cover display, inner display
 - `../DuoReader.xcresult` - the xcodebuild test bundle
 
-`scripts/verify/check_capture.py` rejects a missing file, a tiny file, a portrait PNG that is not taller than wide, and a landscape PNG that is not wider than tall. The UI test is what asserts the words on screen. The screenshots are the before-and-after of the rotation, not a substitute for that assertion.
+`scripts/verify/check_capture.py` rejects a missing file, a PNG that is not the expected size, and a near-uniform, black, or white frame. It also requires the video to contain two distinct frames. The UI test is what asserts the words on screen.
 
 Do not treat `find_duo.py --self-test` or a Linux `swift test` as proof of the library screen.
 
@@ -86,8 +101,9 @@ Shuts down the simulator only when `artifacts/verify/session.env` says this veri
 - `scripts/verify/verify.sh` - generate, test, boot, launch, capture, print pass/fail
 - `scripts/verify/cleanup.sh` - shut down a simulator this run booted
 - `scripts/verify/find_duo.py` - choose the iOS 27.1 iPhone Duo; `--self-test` checks the picker with fixture JSON
-- `scripts/verify/check_capture.py png-portrait|png-landscape|mp4 PATH` - check an artifact; `--self-test` checks the checker
+- `scripts/verify/check_capture.py png-portrait|png-landscape|mp4 PATH [WIDTHxHEIGHT]` - check an artifact; `--self-test` checks the checker
+- `scripts/verify/pins.sh` - installs pinned hinge 0.3.1 and xcodegen 2.49.0
 - `scripts/verify/env.sh` - sourced by the shell helpers; sets `DEVELOPER_DIR` to Xcode 27.1 when that app exists
-- `hinge` - rotates iPhone Duo and reports which display is active. Not bundled. Homebrew formula `artemnovichkov/tap/hinge`.
+- `hinge` - folds and rotates iPhone Duo and reports which display is active. Not bundled. Pinned formula `scripts/ci/homebrew/hinge.rb`.
 
 Keep this map honest with `/maintain-verification-skill` as the app gains screens.

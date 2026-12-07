@@ -28,9 +28,20 @@ final class BookFormatTests: XCTestCase {
         XCTAssertEqual(BookFormat.detect(in: bytes), FormatDetection(format: .cbz, drm: DRMState.none))
     }
 
-    func testEmptyZipIsCBZ() {
+    func testEmptyZipIsNotCBZ() {
         let bytes = Data([0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0])
-        XCTAssertEqual(BookFormat.detect(in: bytes)?.format, .cbz)
+        XCTAssertNil(BookFormat.detect(in: bytes))
+    }
+
+    func testZipWithoutAnImageIsNotCBZ() {
+        let bytes = storedZip(name: "readme.txt", contents: Data("hello".utf8))
+        XCTAssertNil(BookFormat.detect(in: bytes))
+    }
+
+    func testDocxIsNotCBZEvenWhenItContainsAnImage() {
+        let bytes = storedZip(name: "[Content_Types].xml", contents: Data("types".utf8))
+            + storedZip(name: "word/media/image1.png", contents: Data("png".utf8))
+        XCTAssertNil(BookFormat.detect(in: bytes))
     }
 
     func testStoredMimetypeZipIsEPUB() {
@@ -44,7 +55,7 @@ final class BookFormatTests: XCTestCase {
             contents: Data("application/epub+zip".utf8),
             compression: 8
         )
-        XCTAssertEqual(BookFormat.detect(in: bytes)?.format, .cbz)
+        XCTAssertNil(BookFormat.detect(in: bytes))
     }
 
     func testUSTARAtTheTarOffsetIsCBT() {
@@ -61,10 +72,26 @@ final class BookFormatTests: XCTestCase {
 
     func testClassicMOBIAndKF8AndEncryption() {
         let classic = makeMOBI(version: 6, encryption: 0)
-        XCTAssertEqual(BookFormat.detect(in: classic), FormatDetection(format: .mobi, drm: DRMState.none))
+        XCTAssertGreaterThan(classic.count, 512)
+        XCTAssertLessThanOrEqual(classic.count, BookFormat.detectionPrefixLength)
+        XCTAssertEqual(
+            BookFormat.detect(in: Data(classic.prefix(BookFormat.detectionPrefixLength))),
+            FormatDetection(format: .mobi, drm: DRMState.none)
+        )
+        XCTAssertEqual(
+            BookFormat.detect(in: Data(classic.prefix(512))),
+            FormatDetection(format: .mobi, drm: nil)
+        )
 
         let kf8 = makeMOBI(version: 8, encryption: 0)
-        XCTAssertEqual(BookFormat.detect(in: kf8), FormatDetection(format: .azw3, drm: DRMState.none))
+        XCTAssertEqual(
+            BookFormat.detect(in: Data(kf8.prefix(BookFormat.detectionPrefixLength))),
+            FormatDetection(format: .azw3, drm: DRMState.none)
+        )
+        XCTAssertNotEqual(BookFormat.detect(in: Data(kf8.prefix(512)))?.format, .azw3)
+
+        let boundary = makeMOBI(version: 6, encryption: 0, exth121: true)
+        XCTAssertEqual(BookFormat.detect(in: boundary), FormatDetection(format: .azw3, drm: DRMState.none))
 
         let locked = makeMOBI(version: 6, encryption: 2)
         XCTAssertEqual(BookFormat.detect(in: locked), FormatDetection(format: .mobi, drm: .protected))

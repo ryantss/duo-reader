@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class LibraryScreenTests: XCTestCase {
     func testEmptyLibrary() {
         let app = XCUIApplication()

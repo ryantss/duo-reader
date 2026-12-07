@@ -15,7 +15,7 @@ How to read confidence labels:
 
 ## 1. Goal
 
-A native reader app for Ryan's iPhone Duo that opens most comic and ebook files he owns, reads them well on both displays and in every fold pose, and remembers where he stopped.
+A native reader app for the owner's iPhone Duo that opens most comic and ebook files he owns, reads them well on both displays and in every fold pose, and remembers where he stopped.
 
 Scope rules:
 - Files he owns, DRM-free only. DRM-protected Kindle books (AZW/AZW3/KFX bought from Amazon), Adobe DRM EPUB and Readium LCP books will not open. The app will say so plainly instead of failing silently.

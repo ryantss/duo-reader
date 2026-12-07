@@ -19,7 +19,7 @@ if ! printf '%s\n' "$version" | grep -q '^Xcode 27.1'; then
 fi
 
 if ! command -v xcodegen >/dev/null 2>&1; then
-  echo "doctor: not ready: xcodegen is not on PATH. Install it with: brew install xcodegen"
+  echo "doctor: not ready: xcodegen is not on PATH. Install the pinned formula with: scripts/verify/verify.sh (or source scripts/verify/pins.sh and run install_xcodegen)"
   exit 1
 fi
 
@@ -30,7 +30,7 @@ fi
 
 if ! command -v hinge >/dev/null 2>&1; then
   if ! command -v brew >/dev/null 2>&1; then
-    echo "doctor: not ready: hinge is not installed and Homebrew is not available. Install it with: brew install artemnovichkov/tap/hinge"
+    echo "doctor: not ready: hinge is not installed and Homebrew is not available. verify.sh installs pinned hinge 0.3.1."
     exit 1
   fi
   echo "doctor: hinge is not installed. verify.sh will install it with Homebrew."

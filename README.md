@@ -23,9 +23,8 @@ The app target is generated. Do not commit `DuoReader.xcodeproj`.
 You need:
 
 - macOS with Xcode 27.1 at `/Applications/Xcode_27.1.app`
-- XcodeGen (`brew install xcodegen`)
+- XcodeGen 2.49.0 and hinge 0.3.1. `scripts/verify/verify.sh` installs those pins from `scripts/ci/homebrew/`. Xcode 27.1's `simctl` has no orientation command, and `devicectl device orientation set` does not rotate this simulator.
 - the iPhone Duo simulator for iOS 27.1 (it ships with Xcode 27.1)
-- [hinge](https://github.com/artemnovichkov/hinge) for rotation (`brew install artemnovichkov/tap/hinge`). Xcode 27.1's `simctl` has no orientation command, and `devicectl device orientation set` does not rotate this simulator.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
@@ -46,10 +45,12 @@ scripts/verify/doctor.sh
 scripts/verify/verify.sh
 ```
 
-`doctor.sh` is read-only and exits non-zero when the machine cannot drive the simulator. `verify.sh` installs `hinge` with Homebrew when it is missing, generates the Xcode project, builds and tests on the iPhone Duo simulator, boots it if needed, installs and launches the app, rotates it, then writes:
+`doctor.sh` is read-only and exits non-zero when the machine cannot drive the simulator. `verify.sh` installs the pinned formulae, generates the Xcode project, builds and tests on the iPhone Duo simulator, boots it if needed (the boot call itself times out after 90 seconds), launches the app folded and unfolded, then writes:
 
-- `artifacts/verify/library-portrait.png`
-- `artifacts/verify/library-landscape.png`
+- `artifacts/verify/library-portrait.png` (cover, 1398x2034)
+- `artifacts/verify/library-landscape.png` (cover, 2034x1398)
+- `artifacts/verify/library-inner-portrait.png` (inner display, 1878x2670)
+- `artifacts/verify/library-inner-landscape.png` (inner display, 2670x1878)
 - `artifacts/verify/library-rotate.mp4`
 - `artifacts/verify/summary.txt`
 - `artifacts/DuoReader.xcresult`
@@ -62,4 +63,4 @@ scripts/verify/cleanup.sh
 
 Agents driving the app should follow `.cursor/skills/verify-duo-reader/SKILL.md`.
 
-On Linux, `doctor.sh` exits non-zero. Use `swift test` there. GitHub Actions runs that on Ubuntu, and runs `scripts/verify/verify.sh` on the `xcode-27` runner for pull requests.
+On Linux, `doctor.sh` exits non-zero. Use `swift test` there. GitHub Actions runs that on Ubuntu, and runs `scripts/verify/verify.sh` on the `xcode-27` runner for pull requests and for pushes to `main`.

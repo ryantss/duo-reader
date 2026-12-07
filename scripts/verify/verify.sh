@@ -48,9 +48,9 @@ current_step=doctor
 pass doctor
 
 current_step=hinge
-if ! command -v hinge >/dev/null 2>&1; then
-  brew install artemnovichkov/tap/hinge
-fi
+# shellcheck source=pins.sh
+. "$ROOT/scripts/verify/pins.sh"
+install_hinge
 command -v hinge
 pass hinge
 
@@ -83,16 +83,19 @@ DEVICE_NAME='$DEVICE_NAME'
 RUNTIME='$RUNTIME'
 EOF
 
-if [ "$BOOTED_BY_US" = "1" ]; then
-  xcrun simctl boot "$UDID"
-fi
-
 current_step=boot
-python3 - "$UDID" <<'PY'
+python3 - "$UDID" "$BOOTED_BY_US" <<'PY'
 import subprocess
 import sys
 
 udid = sys.argv[1]
+booted_by_us = sys.argv[2] == "1"
+if booted_by_us:
+    try:
+        subprocess.run(["xcrun", "simctl", "boot", udid], check=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        print("simctl boot did not return within 90 seconds", file=sys.stderr)
+        sys.exit(1)
 try:
     subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=180)
 except subprocess.TimeoutExpired:
@@ -128,18 +131,49 @@ fi
 
 # Xcode 27.1 simctl has no orientation command, and devicectl's orientation
 # set does not rotate iPhone Duo. hinge sends the Device Hub orientation event.
-# Fold closed first so the cover display (LCD, taller than wide in portrait)
-# hosts the UI. The active display switches 1-2.5s after the angle changes.
-current_step=orientation-portrait
-hinge -d "$UDID" close
-sleep 3
-hinge -d "$UDID" orient portrait
-sleep 2
+# The active display switches 1-2.5s after the hinge angle changes.
+read_posture() {
+  hinge -d "$UDID" posture --json | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+start = raw.find("{")
+data = json.loads(raw[start:] if start >= 0 else raw)
+name = data.get("activeDisplay") or ""
+if not name:
+    names = [item.get("name") for item in data.get("displays") or [] if item.get("active") and item.get("name")]
+    name = names[0] if names else ""
+angle = data.get("angle")
+print("{0}\t{1}".format(name, "" if angle is None else angle))
+'
+}
 
-current_step=launch
-xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader
-sleep 2
-pass launch
+require_display() {
+  expected="$1"
+  posture=$(read_posture)
+  SIM_DISPLAY=$(printf '%s' "$posture" | cut -f1)
+  SIM_ANGLE=$(printf '%s' "$posture" | cut -f2)
+  printf 'simulator_display=%s angle=%s expected=%s\n' "$SIM_DISPLAY" "$SIM_ANGLE" "$expected" | tee -a "$SUMMARY"
+  if [ "$SIM_DISPLAY" != "$expected" ]; then
+    echo "hinge posture did not put the UI on ${expected}; refusing to capture another display" >&2
+    hinge -d "$UDID" posture >&2 || true
+    exit 1
+  fi
+}
+
+shoot_landscape() {
+  destination="$1"
+  size="$2"
+  hinge -d "$UDID" orient landscape-left
+  sleep 2
+  xcrun simctl io "$IO_TARGET" screenshot --display="$SIM_DISPLAY" "$destination"
+  if ! python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$destination" "$size"; then
+    echo "landscape-left did not match ${size}; trying landscape-right"
+    hinge -d "$UDID" orient landscape-right
+    sleep 2
+    xcrun simctl io "$IO_TARGET" screenshot --display="$SIM_DISPLAY" "$destination"
+    python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$destination" "$size"
+  fi
+}
 
 booted_count=$(xcrun simctl list devices | grep -c '(Booted)' || true)
 if [ "${booted_count:-0}" -eq 1 ]; then
@@ -149,48 +183,31 @@ else
   IO_TARGET=$UDID
 fi
 
-# A Duo has two displays. simctl io screenshot without --display exits with
-# "Invalid argument". Capture the display that is currently hosting the UI.
-current_step=display
-DISPLAY=$(hinge -d "$UDID" posture --json | python3 -c '
-import json, sys
-raw = sys.stdin.read()
-start = raw.find("{")
-data = json.loads(raw[start:] if start >= 0 else raw)
-name = data.get("activeDisplay")
-if not name:
-    names = [item.get("name") for item in data.get("displays") or [] if item.get("active") and item.get("name")]
-    name = names[0] if names else "LCD"
-print(name)
-')
-printf 'simulator_display=%s\n' "$DISPLAY" | tee -a "$SUMMARY"
-
-current_step=screenshot-portrait
+current_step=cover-portrait
+hinge -d "$UDID" close
+sleep 3
+hinge -d "$UDID" orient portrait
+sleep 2
+xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader
+sleep 2
+require_display LCD
 PORTRAIT="$EVIDENCE/library-portrait.png"
-xcrun simctl io "$IO_TARGET" screenshot --display="$DISPLAY" "$PORTRAIT"
-python3 "$ROOT/scripts/verify/check_capture.py" png-portrait "$PORTRAIT"
-pass "screenshot portrait"
+xcrun simctl io "$IO_TARGET" screenshot --display="$SIM_DISPLAY" "$PORTRAIT"
+python3 "$ROOT/scripts/verify/check_capture.py" png-portrait "$PORTRAIT" 1398x2034
+pass "screenshot cover portrait"
+pass launch
 
 current_step=video
 VIDEO="$EVIDENCE/library-rotate.mp4"
 rm -f "$VIDEO"
-xcrun simctl io "$IO_TARGET" recordVideo --display="$DISPLAY" --force "$VIDEO" &
+xcrun simctl io "$IO_TARGET" recordVideo --display="$SIM_DISPLAY" --force "$VIDEO" &
 VIDEO_PID=$!
 sleep 1
 
-current_step=orientation-landscape
+current_step=cover-landscape
 LANDSCAPE="$EVIDENCE/library-landscape.png"
-hinge -d "$UDID" orient landscape-left
-sleep 2
-xcrun simctl io "$IO_TARGET" screenshot --display="$DISPLAY" "$LANDSCAPE"
-if ! python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$LANDSCAPE"; then
-  echo "landscape-left did not widen the framebuffer; trying landscape-right"
-  hinge -d "$UDID" orient landscape-right
-  sleep 2
-  xcrun simctl io "$IO_TARGET" screenshot --display="$DISPLAY" "$LANDSCAPE"
-  python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$LANDSCAPE"
-fi
-pass "screenshot landscape"
+shoot_landscape "$LANDSCAPE" 2034x1398
+pass "screenshot cover landscape"
 
 kill -INT "$VIDEO_PID" || true
 wait "$VIDEO_PID" || true
@@ -199,6 +216,25 @@ current_step=video
 python3 "$ROOT/scripts/verify/check_capture.py" mp4 "$VIDEO"
 pass video
 
-printf 'device=%s\nruntime=%s\nudid=%s\ndisplay=%s\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" "$DISPLAY" > "$EVIDENCE/device.txt"
+# Unfold onto the inner display. Do not reuse the cover screenshot if this does not happen.
+current_step=inner-portrait
+hinge -d "$UDID" open
+sleep 3
+hinge -d "$UDID" orient portrait
+sleep 2
+xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader
+sleep 2
+require_display LCD-1
+INNER_PORTRAIT="$EVIDENCE/library-inner-portrait.png"
+xcrun simctl io "$IO_TARGET" screenshot --display="$SIM_DISPLAY" "$INNER_PORTRAIT"
+python3 "$ROOT/scripts/verify/check_capture.py" png-portrait "$INNER_PORTRAIT" 1878x2670
+pass "screenshot inner portrait"
+
+current_step=inner-landscape
+INNER_LANDSCAPE="$EVIDENCE/library-inner-landscape.png"
+shoot_landscape "$INNER_LANDSCAPE" 2670x1878
+pass "screenshot inner landscape"
+
+printf 'device=%s\nruntime=%s\nudid=%s\ncover_display=LCD\ninner_display=LCD-1\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" > "$EVIDENCE/device.txt"
 current_step=done
 pass verify

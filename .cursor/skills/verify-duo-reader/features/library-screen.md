@@ -5,8 +5,10 @@ The library screen is the first screen of DuoReader. With no books imported, it 
 ## Sub-features
 
 - `library-empty` shows the empty library after launch.
-- `library-portrait` shows that screen in portrait.
-- `library-landscape` shows that screen in landscape.
+- `library-portrait` shows that screen on the folded cover, 1398x2034.
+- `library-landscape` shows that screen on the folded cover, 2034x1398.
+- `library-inner-portrait` shows that screen on the unfolded inner display, 1878x2670.
+- `library-inner-landscape` shows that screen on the unfolded inner display, 2670x1878.
 
 ## How to get to it (user POV)
 
@@ -22,9 +24,11 @@ Preconditions:
 
 - **Full proof.** Run `scripts/verify/verify.sh`. Exit code 0, and `artifacts/verify/summary.txt` contains `PASS verify`.
 - **Empty library.** The script runs `LibraryScreenTests.testEmptyLibrary`, which launches the app, waits for the element `library-screen`, and requires the text `No books yet` and the title `Library`. The xcodebuild result is `artifacts/DuoReader.xcresult`.
-- **Portrait.** After launch the script folds the phone closed, sets portrait, and takes a screenshot. Run `hinge -d <udid> close`, wait 3 seconds, run `hinge -d <udid> orient portrait`, wait 2 seconds, then `xcrun simctl launch --terminate-running-process <udid> com.ryantss.duoreader`, then `xcrun simctl io booted screenshot --display=<active> artifacts/verify/library-portrait.png`. `<active>` is `activeDisplay` from `hinge -d <udid> posture --json`. `python3 scripts/verify/check_capture.py png-portrait artifacts/verify/library-portrait.png` exits 0.
-- **Landscape.** Rotate and shoot again: `hinge -d <udid> orient landscape-left`, then `xcrun simctl io booted screenshot --display=<active> artifacts/verify/library-landscape.png`. If that PNG is not wider than tall, run `hinge -d <udid> orient landscape-right` and shoot again. `python3 scripts/verify/check_capture.py png-landscape artifacts/verify/library-landscape.png` exits 0.
-- **Rotation clip.** Start `xcrun simctl io booted recordVideo --display=<active> --force artifacts/verify/library-rotate.mp4` before the landscape rotation and stop it with SIGINT after the landscape screenshot. `python3 scripts/verify/check_capture.py mp4 artifacts/verify/library-rotate.mp4` exits 0.
+- **Cover portrait.** Run `hinge -d <udid> close`, wait 3 seconds, run `hinge -d <udid> orient portrait`, wait 2 seconds, launch `com.ryantss.duoreader`, and confirm `hinge -d <udid> posture --json` reports `activeDisplay` `LCD`. Then `xcrun simctl io booted screenshot --display=LCD artifacts/verify/library-portrait.png`. `python3 scripts/verify/check_capture.py png-portrait artifacts/verify/library-portrait.png 1398x2034` exits 0.
+- **Cover landscape.** `hinge -d <udid> orient landscape-left`, then `xcrun simctl io booted screenshot --display=LCD artifacts/verify/library-landscape.png`. If that PNG is not 2034x1398, run `hinge -d <udid> orient landscape-right` and shoot again. `python3 scripts/verify/check_capture.py png-landscape artifacts/verify/library-landscape.png 2034x1398` exits 0.
+- **Rotation clip.** Start `xcrun simctl io booted recordVideo --display=LCD --force artifacts/verify/library-rotate.mp4` before the cover landscape rotation and stop it with SIGINT after the landscape screenshot. `python3 scripts/verify/check_capture.py mp4 artifacts/verify/library-rotate.mp4` exits 0. That check rewrites the file: it drops the long static tail and writes composition offsets as signed values so no timestamp is negative.
+- **Inner portrait.** Run `hinge -d <udid> open`, wait 3 seconds, `hinge -d <udid> orient portrait`, and launch again. `activeDisplay` must be `LCD-1`. If it is still `LCD`, stop and record the posture. Do not reuse the cover PNG. `xcrun simctl io booted screenshot --display=LCD-1 artifacts/verify/library-inner-portrait.png`, then `python3 scripts/verify/check_capture.py png-portrait artifacts/verify/library-inner-portrait.png 1878x2670` exits 0.
+- **Inner landscape.** `hinge -d <udid> orient landscape-left`, then `xcrun simctl io booted screenshot --display=LCD-1 artifacts/verify/library-inner-landscape.png`. If that PNG is not 2670x1878, try `landscape-right`. `python3 scripts/verify/check_capture.py png-landscape artifacts/verify/library-inner-landscape.png 2670x1878` exits 0.
 - **Device identity.** `artifacts/verify/device.txt` names the simulator `iPhone Duo` and the runtime key for iOS 27.1.
 
 ## Gotchas
@@ -36,7 +40,8 @@ Preconditions:
 - `xcrun simctl ui <udid> orientation` is not a command on Xcode 27.1. It prints the `simctl ui` help and exits non-zero.
 - `xcrun devicectl device orientation set` does not rotate iPhone Duo.
 - `xcrun simctl io booted screenshot` without `--display` fails on this simulator with `Invalid argument`.
-- The script changes simulator orientation with `hinge` and does not restore the previous orientation. It shuts the simulator down only if this run booted it.
+- The script changes the hinge angle and orientation and does not restore them. It shuts the simulator down only if this run booted it.
+- A cover screenshot saved under an inner-display name is not proof. `activeDisplay` has to be `LCD-1` and the PNG has to be 1878x2670 or 2670x1878.
 - Two verifications cannot share the simulator. The second run fails the lock check.
 - There are no books to import yet. If the empty state disappears, this journey fails until the map is updated. Do not accept a book list as proof of the empty state.
 - A portrait and landscape pair that have the same shape means the device did not rotate. The capture check fails that pair.

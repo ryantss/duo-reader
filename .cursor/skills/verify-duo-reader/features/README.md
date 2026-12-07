@@ -4,7 +4,7 @@ This directory is the maintained source for verifying DuoReader's user-facing be
 
 ## Baseline preconditions
 
-- A Mac with Xcode 27.1 (`/Applications/Xcode_27.1.app`), XcodeGen, Python 3, Homebrew, `hinge` (`brew install artemnovichkov/tap/hinge`), and the iPhone Duo simulator for iOS 27.1.
+- A Mac with Xcode 27.1 (`/Applications/Xcode_27.1.app`), Python 3, Homebrew, and the iPhone Duo simulator for iOS 27.1. `verify.sh` installs pinned xcodegen 2.49.0 and hinge 0.3.1.
 - `scripts/verify/doctor.sh` prints `doctor: ready`.
 - No other `scripts/verify/verify.sh` is running. One iPhone Duo simulator is shared.
 - The app has no seeded books. The first screen is an empty library.
