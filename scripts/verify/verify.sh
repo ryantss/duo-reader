@@ -217,8 +217,20 @@ python3 "$ROOT/scripts/verify/check_capture.py" mp4 "$VIDEO"
 pass video
 
 # Unfold onto the inner display. Do not reuse the cover screenshot if this does not happen.
+# The default confirmation window is 2s. On this simulator the angle often needs longer.
 current_step=inner-portrait
-hinge -d "$UDID" open
+if ! hinge -d "$UDID" -t 8 open >"$EVIDENCE/hinge-open.txt" 2>&1; then
+  echo "hinge open did not confirm 180 degrees within 8s; retrying once" | tee -a "$SUMMARY"
+  cat "$EVIDENCE/hinge-open.txt" | tee -a "$SUMMARY"
+  sleep 2
+  if ! hinge -d "$UDID" -t 8 open >"$EVIDENCE/hinge-open.txt" 2>&1; then
+    echo "unfold failed; the inner display was not captured" | tee -a "$SUMMARY"
+    cat "$EVIDENCE/hinge-open.txt" | tee -a "$SUMMARY"
+    hinge -d "$UDID" posture | tee -a "$SUMMARY" || true
+    exit 1
+  fi
+fi
+cat "$EVIDENCE/hinge-open.txt"
 sleep 3
 hinge -d "$UDID" orient portrait
 sleep 2

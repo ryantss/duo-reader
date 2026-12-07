@@ -64,7 +64,7 @@ Unfolded inner display (`hinge -d <udid> open`, active display `LCD-1`):
 - portrait `library-inner-portrait.png` at 1878x2670
 - landscape `library-inner-landscape.png` at 2670x1878
 
-`hinge posture --json` must name that display before the screenshot. If `open` leaves the UI on `LCD`, the script exits non-zero and writes the posture into `summary.txt`. It does not copy the cover screenshot and call it the inner display.
+`hinge posture --json` must name that display before the screenshot. `hinge open` is asked to confirm 180 degrees for 8 seconds and is retried once. If the angle still does not move, or `open` leaves the UI on `LCD`, the script exits non-zero and writes hinge's message and the posture into `summary.txt`. It does not copy the cover screenshot and call it the inner display.
 
 `simctl ui` on Xcode 27.1 has no orientation command. `devicectl device orientation set` reports success and does not rotate iPhone Duo. `hinge` 0.3.1 sends the Device Hub orientation event. `verify.sh` installs that pin from `scripts/ci/homebrew/hinge.rb` (homebrew-tap commit `a6279e7a5118e595b3342791658586373f021ff7`).
 
