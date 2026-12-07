@@ -30,7 +30,7 @@ Teardown is `scripts/verify/cleanup.sh`. The launch script calls it on the way o
 scripts/verify/doctor.sh
 ```
 
-Read-only. Exit 0 prints `doctor: ready`. Exit non-zero means this machine should not be driven. On Linux the message tells you to run `swift test` instead. On a Mac it checks Xcode 27.1, `xcodegen`, `python3`, and an available iPhone Duo on iOS 27.1.
+Read-only. Exit 0 prints `doctor: ready`. Exit non-zero means this machine should not be driven. On Linux the message tells you to run `swift test` instead. On a Mac it checks Xcode 27.1, `xcodegen`, `python3`, and an available iPhone Duo on iOS 27.1. It also checks that `hinge` is installed, or that Homebrew can install it.
 
 These checks do not boot a simulator and do not prove the screen:
 
@@ -51,9 +51,11 @@ Stable handles in the app:
 - visible empty-state text `No books yet`
 - bundle id `com.ryantss.duoreader`
 
-The UI test `LibraryScreenTests.testEmptyLibrary` launches the app and asserts those handles. `verify.sh` runs that test, then drives orientation with `xcrun simctl ui <udid> orientation portrait` and `landscapeLeft`.
+The UI test `LibraryScreenTests.testEmptyLibrary` launches the app and asserts those handles. `verify.sh` runs that test, folds the simulator closed with `hinge -d <udid> close` so the cover display hosts the UI, then rotates with `hinge -d <udid> orient portrait` and `hinge -d <udid> orient landscape-left`.
 
-When exactly one simulator is booted, screenshots use `xcrun simctl io booted screenshot`. Otherwise the script passes the iPhone Duo udid so it does not capture a different booted simulator.
+`simctl ui` on Xcode 27.1 has no orientation command. `devicectl device orientation set` reports success and does not rotate iPhone Duo. `hinge` sends the Device Hub orientation event. Install it with `brew install artemnovichkov/tap/hinge`. `verify.sh` does that when `hinge` is missing and Homebrew is present.
+
+iPhone Duo has two displays. `xcrun simctl io booted screenshot` without `--display` fails with `Invalid argument`. The script adds `--display` for the display `hinge posture --json` marks active (the cover is `LCD`, the inner display is `LCD-1`). When exactly one simulator is booted, the device argument is `booted`. Otherwise the script passes the iPhone Duo udid.
 
 ## Evidence
 
@@ -86,5 +88,6 @@ Shuts down the simulator only when `artifacts/verify/session.env` says this veri
 - `scripts/verify/find_duo.py` - choose the iOS 27.1 iPhone Duo; `--self-test` checks the picker with fixture JSON
 - `scripts/verify/check_capture.py png-portrait|png-landscape|mp4 PATH` - check an artifact; `--self-test` checks the checker
 - `scripts/verify/env.sh` - sourced by the shell helpers; sets `DEVELOPER_DIR` to Xcode 27.1 when that app exists
+- `hinge` - rotates iPhone Duo and reports which display is active. Not bundled. Homebrew formula `artemnovichkov/tap/hinge`.
 
 Keep this map honest with `/maintain-verification-skill` as the app gains screens.

@@ -47,6 +47,13 @@ current_step=doctor
 "$ROOT/scripts/verify/doctor.sh"
 pass doctor
 
+current_step=hinge
+if ! command -v hinge >/dev/null 2>&1; then
+  brew install artemnovichkov/tap/hinge
+fi
+command -v hinge
+pass hinge
+
 current_step=generate
 xcodegen generate --spec "$ROOT/project.yml"
 test -d "$ROOT/DuoReader.xcodeproj"
@@ -119,8 +126,15 @@ if [ -z "${APP:-}" ]; then
   exit 1
 fi
 
+# Xcode 27.1 simctl has no orientation command, and devicectl's orientation
+# set does not rotate iPhone Duo. hinge sends the Device Hub orientation event.
+# Fold closed first so the cover display (LCD, taller than wide in portrait)
+# hosts the UI. The active display switches 1-2.5s after the angle changes.
 current_step=orientation-portrait
-xcrun simctl ui "$UDID" orientation portrait
+hinge -d "$UDID" close
+sleep 3
+hinge -d "$UDID" orient portrait
+sleep 2
 
 current_step=launch
 xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader
@@ -135,27 +149,47 @@ else
   IO_TARGET=$UDID
 fi
 
+# A Duo has two displays. simctl io screenshot without --display exits with
+# "Invalid argument". Capture the display that is currently hosting the UI.
+current_step=display
+DISPLAY=$(hinge -d "$UDID" posture --json | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+start = raw.find("{")
+data = json.loads(raw[start:] if start >= 0 else raw)
+name = data.get("activeDisplay")
+if not name:
+    names = [item.get("name") for item in data.get("displays") or [] if item.get("active") and item.get("name")]
+    name = names[0] if names else "LCD"
+print(name)
+')
+printf 'simulator_display=%s\n' "$DISPLAY" | tee -a "$SUMMARY"
+
 current_step=screenshot-portrait
 PORTRAIT="$EVIDENCE/library-portrait.png"
-xcrun simctl io "$IO_TARGET" screenshot "$PORTRAIT"
+xcrun simctl io "$IO_TARGET" screenshot --display="$DISPLAY" "$PORTRAIT"
 python3 "$ROOT/scripts/verify/check_capture.py" png-portrait "$PORTRAIT"
 pass "screenshot portrait"
 
 current_step=video
 VIDEO="$EVIDENCE/library-rotate.mp4"
 rm -f "$VIDEO"
-xcrun simctl io "$IO_TARGET" recordVideo --force "$VIDEO" &
+xcrun simctl io "$IO_TARGET" recordVideo --display="$DISPLAY" --force "$VIDEO" &
 VIDEO_PID=$!
 sleep 1
 
 current_step=orientation-landscape
-xcrun simctl ui "$UDID" orientation landscapeLeft
-sleep 2
-
-current_step=screenshot-landscape
 LANDSCAPE="$EVIDENCE/library-landscape.png"
-xcrun simctl io "$IO_TARGET" screenshot "$LANDSCAPE"
-python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$LANDSCAPE"
+hinge -d "$UDID" orient landscape-left
+sleep 2
+xcrun simctl io "$IO_TARGET" screenshot --display="$DISPLAY" "$LANDSCAPE"
+if ! python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$LANDSCAPE"; then
+  echo "landscape-left did not widen the framebuffer; trying landscape-right"
+  hinge -d "$UDID" orient landscape-right
+  sleep 2
+  xcrun simctl io "$IO_TARGET" screenshot --display="$DISPLAY" "$LANDSCAPE"
+  python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$LANDSCAPE"
+fi
 pass "screenshot landscape"
 
 kill -INT "$VIDEO_PID" || true
@@ -165,6 +199,6 @@ current_step=video
 python3 "$ROOT/scripts/verify/check_capture.py" mp4 "$VIDEO"
 pass video
 
-printf 'device=%s\nruntime=%s\nudid=%s\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" > "$EVIDENCE/device.txt"
+printf 'device=%s\nruntime=%s\nudid=%s\ndisplay=%s\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" "$DISPLAY" > "$EVIDENCE/device.txt"
 current_step=done
 pass verify

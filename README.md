@@ -25,6 +25,7 @@ You need:
 - macOS with Xcode 27.1 at `/Applications/Xcode_27.1.app`
 - XcodeGen (`brew install xcodegen`)
 - the iPhone Duo simulator for iOS 27.1 (it ships with Xcode 27.1)
+- [hinge](https://github.com/artemnovichkov/hinge) for rotation (`brew install artemnovichkov/tap/hinge`). Xcode 27.1's `simctl` has no orientation command, and `devicectl device orientation set` does not rotate this simulator.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
@@ -45,7 +46,7 @@ scripts/verify/doctor.sh
 scripts/verify/verify.sh
 ```
 
-`doctor.sh` is read-only and exits non-zero when the machine cannot drive the simulator. `verify.sh` generates the Xcode project, builds and tests on the iPhone Duo simulator, boots it if needed, installs and launches the app, then writes:
+`doctor.sh` is read-only and exits non-zero when the machine cannot drive the simulator. `verify.sh` installs `hinge` with Homebrew when it is missing, generates the Xcode project, builds and tests on the iPhone Duo simulator, boots it if needed, installs and launches the app, rotates it, then writes:
 
 - `artifacts/verify/library-portrait.png`
 - `artifacts/verify/library-landscape.png`

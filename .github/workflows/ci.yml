@@ -20,15 +20,48 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: swift-actions/setup-swift@v2
+      - uses: actions/cache@v4
         with:
-          swift-version: "6.4.3"
+          path: /home/runner/swift-6.4.3
+          key: swift-toolchain-6.4.3-${{ runner.os }}-${{ runner.arch }}
       - uses: actions/cache@v4
         with:
           path: .build
-          key: spm-linux-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: spm-linux-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
           restore-keys: |
-            spm-linux-
+            spm-linux-${{ runner.arch }}-
+      - name: Install Swift 6.4.3
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          case "$VERSION_ID" in
+            26.04)
+              platform=ubuntu26.04
+              web=ubuntu2604
+              packages="binutils binutils-gold git gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libgcc-15-dev libpython3-dev libsqlite3-0 libstdc++-15-dev libxml2-dev libncurses-dev libz3-dev pkg-config tzdata unzip zip zlib1g-dev"
+              ;;
+            24.04)
+              platform=ubuntu24.04
+              web=ubuntu2404
+              packages="binutils git gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev libncurses-dev libpython3-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libz3-dev pkg-config tzdata zip unzip zlib1g-dev"
+              ;;
+            *)
+              echo "Ubuntu $VERSION_ID is not supported for this Swift install"
+              exit 1
+              ;;
+          esac
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq $packages
+          prefix="$HOME/swift-6.4.3"
+          if [ ! -x "$prefix/usr/bin/swift" ]; then
+            version=swift-6.4.3-RELEASE
+            url="https://download.swift.org/swift-6.4.3-release/${web}/${version}/${version}-${platform}.tar.gz"
+            curl -fL --retry 3 -o "$RUNNER_TEMP/swift.tar.gz" "$url"
+            mkdir -p "$prefix"
+            tar -xzf "$RUNNER_TEMP/swift.tar.gz" -C "$prefix" --strip-components=1
+          fi
+          echo "$prefix/usr/bin" >> "$GITHUB_PATH"
+          "$prefix/usr/bin/swift" --version
       - name: Test
         run: swift test
       - name: Check verification helpers

@@ -28,5 +28,13 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
+if ! command -v hinge >/dev/null 2>&1; then
+  if ! command -v brew >/dev/null 2>&1; then
+    echo "doctor: not ready: hinge is not installed and Homebrew is not available. Install it with: brew install artemnovichkov/tap/hinge"
+    exit 1
+  fi
+  echo "doctor: hinge is not installed. verify.sh will install it with Homebrew."
+fi
+
 python3 "$ROOT/scripts/verify/find_duo.py" >/dev/null
 echo "doctor: ready"
