@@ -1,4 +1,5 @@
 import CoreGraphics
+import DuoReaderCore
 import SwiftUI
 
 @MainActor
