@@ -1,6 +1,6 @@
 # Comic page catalog
 
-Design only, for issue #2. This note names types, signatures, and module boundaries. It does not add code.
+Design for issue #2. This note names types, signatures, and module boundaries. The code follows it. The section "Where the code extends this note" records the one boundary change and the reversible defaults the reader ships with.
 
 The formats in scope are CBZ, CBR, CB7, CBT, a folder of images, PDF, and fixed-layout EPUB. `BookFormat.detect(in:)` already names those containers from file bytes, except a folder, which has no byte header.
 
@@ -90,15 +90,16 @@ public func catalogFixedLayout(spineHrefs: [String]) throws -> PageCatalog
 
 `catalogFixedLayout` keeps spine hrefs that use an image extension, in spine order, as `PageLocation.archive`. It drops the rest. No image href throws `CatalogError.noPages`.
 
-The ZIP, RAR, 7z, and tar readers are not these functions. They return `[ArchiveMember]`. The plan already names the libraries. A fixed-layout reader extracts the OPF string and the spine hrefs, then calls the two EPUB functions.
+`catalogArchive` does not read archive bytes. `ComicContainer` does. A fixed-layout reader extracts the OPF string and the spine hrefs, then calls the two EPUB functions. See "Where the code extends this note" for why those readers live in the core package.
 
 ## Module boundaries
 
 | Module | Owns | Does not own |
 |---|---|---|
 | `DuoReaderCore`, `BookFormat.swift` | Byte sniff, image extensions, `detectionPrefixLength` | Page order, pixels |
-| `DuoReaderCore`, new `PageCatalog.swift` | The types and functions above | Archive bytes, directory listing, PDFKit, ImageIO |
-| App target | Archive listing, folder listing, PDF page count, decode into `PageInfo`, `Book.open` | A second copy of page order |
+| `DuoReaderCore`, `PageCatalog.swift` | The types and functions above | Directory listing, PDFKit, ImageIO |
+| `DuoReaderCore`, `ComicContainer` | Entry names and one entry's bytes for ZIP, tar, RAR, and 7z | Pixels, folder listing |
+| App target | Folder listing, PDF page count, decode into `PageInfo`, `Book.open` | A second copy of page order |
 
 `Book.open(pages:)` stays the gate. A protected book and a text book still refuse a `PageSource`. The catalog does not replace that gate. The app builds a `PageSource` from a catalog only after `open` returns.
 
@@ -112,3 +113,20 @@ These are product choices. This note does not pick them.
 - An EPUB whose OPF rendition is `.unknown` can be opened as a comic catalog or as text. The header bytes do not say which.
 - A fixed-layout EPUB can mix image pages and XHTML pages. `catalogFixedLayout` drops the non-image spine items. Whether those items are pages is open. The plan treats mixed renditions as later work.
 - An image file whose name starts with `.` passes the extension filter. Whether a dotfile is a page is open. `__MACOSX/` and `ComicInfo.xml` are archive machinery, so they are not pages.
+
+## Where the code extends this note
+
+`ComicContainer` (`members()` and `contents(named:)`) lives in `DuoReaderCore`, next to the catalog. The table above originally gave archive bytes to the app, because pixels and archives were one blob. They are not. Linux `swift test` has to open a real CBZ, CBR, CB7, CBT, and EPUB and assert page bytes. That target cannot link PDFKit or ImageIO, and it should not grow a second copy of the catalog rules. The app still decodes pixels, lists folders, and asks PDFKit for a page count.
+
+The readers are streaming where the format allows it. ZIP and tar read the central directory or headers, then one entry. RAR goes through UnRAR 7.1.7 (`ThirdParty/unrar`) because a solid RAR4 archive is a normal CBR and the prototype's libarchive build cannot extract one. 7z goes through SWCompression 4.9.1 (MIT, exact pin) because the iOS SDK has no liblzma and the prototype's libarchive tree is large; that library holds the archive bytes. A stored entry larger than 64 MiB is refused before it is allocated. ZIP64 and spanned zips are refused. `PageWindow` names the visible page and its neighbours. `NeighbourCache` loads a page only when it enters that window.
+
+These defaults are reversible. They are not a product ruling:
+
+- Reading direction stays the `Book` default, left to right. ComicInfo is not read.
+- The reader shows one page on the cover display and on the inner display.
+- A PDF opens as `BookKind.comic` through PDFKit. A text PDF view is not in this change.
+- An EPUB opens as a comic only when the OPF rendition is pre-paginated. Unknown and reflowable do not become a page catalog.
+- `catalogFixedLayout` drops non-image spine items.
+- An image name that starts with `.` stays a page when the extension is an image extension.
+- Password-protected archives throw `ArchiveError.encrypted`. There is no password prompt.
+- Page role on the decoded image is not `.cover`. ComicInfo is what would mark a cover.

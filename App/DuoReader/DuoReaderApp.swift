@@ -4,7 +4,11 @@ import SwiftUI
 struct DuoReaderApp: App {
     var body: some Scene {
         WindowGroup {
-            LibraryView()
+            if FixtureLaunch.requested {
+                ReaderView(url: FixtureLaunch.url())
+            } else {
+                LibraryView()
+            }
         }
     }
 }

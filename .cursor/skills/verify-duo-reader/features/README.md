@@ -39,3 +39,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 ## Features
 
 - [Library screen](./library-screen.md) covers the empty library in portrait and landscape.
+- [Comic reader](./comic-reader.md) covers opening a bundled comic with `--fixture`, on the cover display and the inner display.
