@@ -124,11 +124,14 @@ private func storedRecord(name: String, payload: Data) -> Data {
 
 private func storedHeader(name: String, payloadCount: Int, crc: UInt32) -> Data {
     let nameBytes = Data(name.utf8)
-    var local = Data([0x50, 0x4B, 0x03, 0x04, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    var local = Data([0x50, 0x4B, 0x03, 0x04])
+    local.append(contentsOf: [20, 0, 0, 0, 0, 0])
+    local.append(contentsOf: [0, 0, 0, 0])
     local.append(le32(crc))
     local.append(le32(UInt32(payloadCount)))
     local.append(le32(UInt32(payloadCount)))
-    local.append(contentsOf: [UInt8(nameBytes.count), 0, 0, 0])
+    local.append(le16(UInt16(nameBytes.count)))
+    local.append(le16(0))
     local.append(nameBytes)
     return local
 }
@@ -139,14 +142,23 @@ private func centralRecord(name: String, payload: Data, localOffset: UInt32) -> 
 
 private func centralRecord(name: String, payloadCount: Int, crc: UInt32, localOffset: UInt32) -> Data {
     let nameBytes = Data(name.utf8)
-    var central = Data([0x50, 0x4B, 0x01, 0x02, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    var central = Data([0x50, 0x4B, 0x01, 0x02])
+    central.append(contentsOf: [20, 0, 20, 0, 0, 0, 0, 0])
+    central.append(contentsOf: [0, 0, 0, 0])
     central.append(le32(crc))
     central.append(le32(UInt32(payloadCount)))
     central.append(le32(UInt32(payloadCount)))
-    central.append(contentsOf: [UInt8(nameBytes.count), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    central.append(le16(UInt16(nameBytes.count)))
+    central.append(le16(0))
+    central.append(le16(0))
+    central.append(contentsOf: [0, 0, 0, 0, 0, 0, 0, 0])
     central.append(le32(localOffset))
     central.append(nameBytes)
     return central
+}
+
+private func le16(_ value: UInt16) -> Data {
+    Data([UInt8(value & 0xFF), UInt8(value >> 8)])
 }
 
 private func le32(_ value: UInt32) -> Data {
