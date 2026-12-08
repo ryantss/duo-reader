@@ -63,6 +63,13 @@ let unrarLinkerSettings: [LinkerSetting] = []
 
 let package = Package(
     name: "DuoReaderCore",
+    platforms: [
+        .macOS(.v14),
+        .iOS(.v17),
+        .tvOS(.v17),
+        .watchOS(.v10),
+        .visionOS(.v1)
+    ],
     products: [
         .library(name: "DuoReaderCore", targets: ["DuoReaderCore"])
     ],
