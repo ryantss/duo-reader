@@ -84,14 +84,8 @@ public struct Library: Equatable, Sendable {
     }
 }
 
-private let sortLocale = Locale(identifier: "en_US_POSIX")
-
 private func titleComesBefore(_ lhs: Book, _ rhs: Book) -> Bool {
-    let order = lhs.title.compare(
-        rhs.title,
-        options: [.caseInsensitive, .numeric],
-        locale: sortLocale
-    )
+    let order = NaturalOrder.compare(lhs.title, rhs.title)
     if order == .orderedSame {
         return lhs.id.uuidString < rhs.id.uuidString
     }
@@ -101,21 +95,13 @@ private func titleComesBefore(_ lhs: Book, _ rhs: Book) -> Bool {
 private func seriesComesBefore(_ lhs: Book, _ rhs: Book) -> Bool {
     switch (lhs.series, rhs.series) {
     case let (left?, right?):
-        let nameOrder = left.name.compare(
-            right.name,
-            options: [.caseInsensitive, .numeric],
-            locale: sortLocale
-        )
+        let nameOrder = NaturalOrder.compare(left.name, right.name)
         if nameOrder != .orderedSame {
             return nameOrder == .orderedAscending
         }
         switch (left.number, right.number) {
         case let (leftNumber?, rightNumber?):
-            let numberOrder = leftNumber.compare(
-                rightNumber,
-                options: [.caseInsensitive, .numeric],
-                locale: sortLocale
-            )
+            let numberOrder = NaturalOrder.compare(leftNumber, rightNumber)
             if numberOrder != .orderedSame {
                 return numberOrder == .orderedAscending
             }

@@ -45,7 +45,7 @@ scripts/verify/doctor.sh
 scripts/verify/verify.sh
 ```
 
-`doctor.sh` is read-only and exits non-zero when the machine cannot drive the simulator. `verify.sh` installs the pinned formulae, generates the Xcode project, builds and tests on the iPhone Duo simulator, boots it if needed (the boot call itself times out after 90 seconds), launches the app folded and unfolded, then writes:
+`doctor.sh` is read-only and exits non-zero when the machine cannot drive the simulator. `verify.sh` installs the pinned formulae, generates the Xcode project, builds and tests on the iPhone Duo simulator, boots it if needed (and retries once when the boot does not finish), launches the app folded and unfolded, then writes:
 
 - `artifacts/verify/library-portrait.png` (cover, 1398x2034)
 - `artifacts/verify/library-landscape.png` (cover, 2034x1398)

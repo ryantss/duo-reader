@@ -1,11 +1,11 @@
 ---
 name: verify-duo-reader
-description: Drive the DuoReader iOS app on the iPhone Duo simulator and prove the library screen. Use when changing the app shell, the library screen, project generation, or simulator verification.
+description: Drive the DuoReader iOS app on the iPhone Duo simulator and prove the library screen and the comic reader. Use when changing the app shell, the library screen, the reader, project generation, or simulator verification.
 ---
 
 # Verify DuoReader
 
-DuoReader is a native SwiftUI app for iPhone Duo. The user-facing surface today is one screen: an empty library. The core package `DuoReaderCore` has no UI and is proven with `swift test` on Linux or Mac. Simulator proof needs a Mac.
+DuoReader is a native SwiftUI app for iPhone Duo. A launch with no arguments shows an empty library. A launch with `--fixture` shows one page of a bundled comic. The core package `DuoReaderCore` has no UI and is proven with `swift test` on Linux or Mac. Simulator proof needs a Mac.
 
 There is one iPhone Duo simulator on the iOS 27.1 runtime. Do not run two verifications at once. A second `scripts/verify/verify.sh` exits non-zero while the first pid is alive.
 
@@ -49,6 +49,9 @@ Stable handles in the app:
 - accessibility identifier `library-screen`
 - visible title `Library`
 - visible empty-state text `No books yet`
+- accessibility identifier `reader-screen` when launched with `--fixture`
+- visible label `Page N of M`
+- button identifiers `reader-next` and `reader-previous`
 - bundle id `com.ryantss.duoreader`
 
 The UI test `LibraryScreenTests.testEmptyLibrary` launches the app and asserts those handles. `verify.sh` runs that test, then captures two postures.
@@ -81,6 +84,11 @@ iPhone Duo has two displays. `xcrun simctl io booted screenshot` without `--disp
 - `library-inner-portrait.png` - unfolded inner display after portrait has settled, at the measured framebuffer size
 - `library-inner-landscape.png` - unfolded inner display after landscape has settled, at the measured framebuffer size
 - `library-rotate.mp4` - cover rotation, with the static tail removed and timestamps rewritten so none are negative
+- `reader-<format>-cover.png` - one open page for cbz, cbr, cb7, cbt, folder, pdf, and epub on the folded cover at 1398x2034
+- `reader-<format>-inner.png` - the same formats on the unfolded inner display, at the measured inner landscape framebuffer
+- `reader-paging.mp4` - paging through the CBZ fixture on the inner display
+- `large-file.txt` - `LARGE_FILE` lines from the xcodebuild log (pages, archive bytes, open time, memory delta)
+- `xcodebuild.log` - the test log those lines are copied from
 - `summary.txt` - `PASS` / `FAIL` lines, the simulator, and the active display for each posture
 - `device.txt` - `device`, `runtime`, `udid`, cover display, inner display
 - `../DuoReader.xcresult` - the xcodebuild test bundle

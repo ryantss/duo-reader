@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generate, test, and capture the DuoReader library screen on the iPhone Duo simulator.
+# Generate, test, and capture the DuoReader library and comic reader on the iPhone Duo simulator.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
@@ -90,19 +90,46 @@ import sys
 
 udid = sys.argv[1]
 booted_by_us = sys.argv[2] == "1"
-if booted_by_us:
+
+def boot(status_timeout):
+    global booted_by_us
+    if booted_by_us:
+        try:
+            subprocess.run(["xcrun", "simctl", "boot", udid], check=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            print("simctl boot did not return within 120 seconds", file=sys.stderr)
+            return False
     try:
-        subprocess.run(["xcrun", "simctl", "boot", udid], check=True, timeout=90)
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=status_timeout)
     except subprocess.TimeoutExpired:
-        print("simctl boot did not return within 90 seconds", file=sys.stderr)
+        print(f"simulator did not finish booting within {status_timeout} seconds", file=sys.stderr)
+        return False
+    return True
+
+if not boot(240):
+    print("retrying simulator boot", file=sys.stderr)
+    subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False, timeout=60)
+    booted_by_us = True
+    if not boot(240):
         sys.exit(1)
-try:
-    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=180)
-except subprocess.TimeoutExpired:
-    print("simulator did not finish booting within 180 seconds", file=sys.stderr)
-    sys.exit(1)
 PY
 pass "boot $DEVICE_NAME ($UDID)"
+
+prove_reader_pages() {
+  current_step=reader-pages
+  xcodebuild test-without-building \
+    -project "$ROOT/DuoReader.xcodeproj" \
+    -scheme DuoReader \
+    -destination "platform=iOS Simulator,id=$UDID" \
+    -derivedDataPath "$ROOT/artifacts/DerivedData" \
+    -only-testing:DuoReaderUITests/ReaderScreenTests \
+    CODE_SIGN_STYLE=Manual \
+    CODE_SIGN_IDENTITY= \
+    CODE_SIGNING_ALLOWED=NO \
+    CODE_SIGNING_REQUIRED=NO \
+    DEVELOPMENT_TEAM=
+  pass "reader page labels on the active display"
+}
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   printf -- '- Simulator: %s, runtime %s, udid %s\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" >> "$GITHUB_STEP_SUMMARY"
@@ -120,7 +147,22 @@ xcodebuild test \
   CODE_SIGN_IDENTITY= \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
-  DEVELOPMENT_TEAM=
+  DEVELOPMENT_TEAM= \
+  2>&1 | tee "$EVIDENCE/xcodebuild.log"
+container=$(xcrun simctl get_app_container "$UDID" com.ryantss.duoreader data 2>/dev/null || true)
+if [ -n "$container" ] && [ -f "$container/Documents/large-file.txt" ]; then
+  cp "$container/Documents/large-file.txt" "$EVIDENCE/large-file.txt"
+fi
+if ! grep -q LARGE_FILE "$EVIDENCE/large-file.txt" 2>/dev/null; then
+  found=$(find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID" -name large-file.txt -print -quit 2>/dev/null || true)
+  if [ -n "$found" ]; then
+    cp "$found" "$EVIDENCE/large-file.txt"
+  fi
+fi
+if ! grep -q LARGE_FILE "$EVIDENCE/large-file.txt" 2>/dev/null; then
+  grep LARGE_FILE "$EVIDENCE/xcodebuild.log" > "$EVIDENCE/large-file.txt" || true
+fi
+grep -q LARGE_FILE "$EVIDENCE/large-file.txt"
 pass test
 
 APP=$(find "$ROOT/artifacts/DerivedData/Build/Products" -type d -name 'DuoReader.app' -print -quit)
@@ -315,6 +357,46 @@ if [ -z "$INNER_LANDSCAPE_SIZE" ]; then
   exit 1
 fi
 pass "screenshot inner landscape"
+
+current_step=reader-inner
+for fmt in cbz cbr cb7 cbt folder pdf epub; do
+  xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader --fixture "$fmt"
+  sleep 2
+  shot="$EVIDENCE/reader-${fmt}-inner.png"
+  xcrun simctl io "$IO_TARGET" screenshot --display=LCD-1 "$shot"
+  python3 "$ROOT/scripts/verify/check_capture.py" png "$shot" "$INNER_LANDSCAPE_SIZE"
+  pass "screenshot reader ${fmt} inner"
+done
+prove_reader_pages
+
+current_step=reader-video
+READER_VIDEO="$EVIDENCE/reader-paging.mp4"
+rm -f "$READER_VIDEO"
+xcrun simctl io "$IO_TARGET" recordVideo --display=LCD-1 --force "$READER_VIDEO" &
+READER_VIDEO_PID=$!
+sleep 1
+xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader --fixture cbz --demo-pages
+sleep 4
+kill -INT "$READER_VIDEO_PID" || true
+wait "$READER_VIDEO_PID" || true
+python3 "$ROOT/scripts/verify/check_capture.py" mp4 "$READER_VIDEO"
+pass "video reader paging"
+
+current_step=reader-cover
+hinge -d "$UDID" close
+sleep 3
+hinge -d "$UDID" orient portrait
+sleep 2
+require_display LCD
+for fmt in cbz cbr cb7 cbt folder pdf epub; do
+  xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader --fixture "$fmt"
+  sleep 2
+  shot="$EVIDENCE/reader-${fmt}-cover.png"
+  xcrun simctl io "$IO_TARGET" screenshot --display=LCD "$shot"
+  python3 "$ROOT/scripts/verify/check_capture.py" png-portrait "$shot" 1398x2034
+  pass "screenshot reader ${fmt} cover"
+done
+prove_reader_pages
 
 printf 'device=%s\nruntime=%s\nudid=%s\ncover_display=LCD\ninner_display=LCD-1\ninner_portrait=%s\ninner_landscape=%s\n' \
   "$DEVICE_NAME" "$RUNTIME" "$UDID" "$INNER_PORTRAIT_SIZE" "$INNER_LANDSCAPE_SIZE" > "$EVIDENCE/device.txt"

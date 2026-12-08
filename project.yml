@@ -27,6 +27,9 @@ targets:
     deploymentTarget: "27.1"
     sources:
       - path: App/DuoReader
+      - path: Tests/DuoReaderCoreTests/Fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: DuoReaderCore
         product: DuoReaderCore

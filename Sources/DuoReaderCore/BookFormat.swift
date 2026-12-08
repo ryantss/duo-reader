@@ -173,13 +173,21 @@ private func classifyZip(_ data: Data) -> BookFormat? {
     return .cbz
 }
 
+extension BookFormat {
+    /// A file whose last path component has an image extension this reader can store.
+    /// Directory names and extension-less names are not images. Leading dots are not special.
+    public static func isImageEntryName(_ name: String) -> Bool {
+        if name.hasSuffix("/") { return false }
+        guard let dot = name.lastIndex(of: ".") else { return false }
+        let leafStart = name.lastIndex(of: "/").map { name.index(after: $0) } ?? name.startIndex
+        if dot < leafStart { return false }
+        let ext = name[name.index(after: dot)...].lowercased()
+        return imageExtensions.contains(ext)
+    }
+}
+
 private func isImageZipEntry(_ name: String) -> Bool {
-    if name.hasSuffix("/") { return false }
-    guard let dot = name.lastIndex(of: ".") else { return false }
-    let leafStart = name.lastIndex(of: "/").map { name.index(after: $0) } ?? name.startIndex
-    if dot < leafStart { return false }
-    let ext = name[name.index(after: dot)...].lowercased()
-    return imageExtensions.contains(ext)
+    BookFormat.isImageEntryName(name)
 }
 
 private func isOfficeZipEntry(_ name: String) -> Bool {
