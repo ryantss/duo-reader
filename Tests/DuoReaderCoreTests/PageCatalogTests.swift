@@ -13,6 +13,8 @@ final class PageCatalogTests: XCTestCase {
             ArchiveMember(name: "nested/ページ.png", isDirectory: false),
             ArchiveMember(name: "page2.JPG", isDirectory: false),
             ArchiveMember(name: ".secret.png", isDirectory: false),
+            ArchiveMember(name: "._page1.jpg", isDirectory: false),
+            ArchiveMember(name: "nested/._extra.png", isDirectory: false),
             ArchiveMember(name: "page1.jpg", isDirectory: false),
             ArchiveMember(name: "dir\\page3.webp", isDirectory: false),
         ]
@@ -57,7 +59,7 @@ final class PageCatalogTests: XCTestCase {
     func testImageFolderDropsUnsafeNamesAndUsesTheDirectory() throws {
         let catalog = try catalogImageFolder(
             directory: fileRef("comics/demo"),
-            names: ["page10.png", "../escape.png", "/tmp/abs.jpg", "page2.png", "notes.txt", ".hidden.jpg"]
+            names: ["page10.png", "../escape.png", "/tmp/abs.jpg", "page2.png", "notes.txt", ".hidden.jpg", "._hidden.jpg"]
         )
         XCTAssertEqual(catalog.format, .imageFolder)
         XCTAssertEqual(catalog.slots.map(\.location), [
@@ -94,6 +96,26 @@ final class PageCatalogTests: XCTestCase {
         XCTAssertEqual(epubRendition(opfXML: fixed), .fixedLayout)
         XCTAssertEqual(epubRendition(opfXML: "<meta property=\"rendition:layout\">reflowable</meta>"), .reflowable)
         XCTAssertEqual(epubRendition(opfXML: "<package></package>"), .unknown)
+        let titled = """
+        <metadata>
+          <dc:title>A pre-paginated story</dc:title>
+          <meta property="rendition:layout">reflowable</meta>
+        </metadata>
+        """
+        XCTAssertEqual(epubRendition(opfXML: titled), .reflowable)
+        let prefixed = """
+        <opf:package>
+          <opf:manifest>
+            <opf:item id="z" href="images/z.jpg" media-type="image/jpeg"/>
+            <opf:item id="a" href="images/a.jpg" media-type="image/jpeg"/>
+          </opf:manifest>
+          <opf:spine>
+            <opf:itemref idref="a"/>
+            <opf:itemref idref="z"/>
+          </opf:spine>
+        </opf:package>
+        """
+        XCTAssertEqual(epubSpineHrefs(opfXML: prefixed), ["images/a.jpg", "images/z.jpg"])
         let catalog = try catalogFixedLayout(spineHrefs: epubSpineHrefs(opfXML: fixed))
         XCTAssertEqual(catalog.slots.map(\.location), [
             .archive(name: "images/z-last.jpg"),
@@ -136,14 +158,18 @@ final class PageCatalogTests: XCTestCase {
             return index
         }
         XCTAssertEqual(loaded, [2])
-        XCTAssertEqual(Set(cache.stored.keys), [0, 1, 2])
         loaded.removeAll()
         _ = cache.prepare(current: 4, pageCount: 10) { index in
             loaded.append(index)
             return index
         }
         XCTAssertEqual(loaded, [3, 4, 5])
-        XCTAssertEqual(Set(cache.stored.keys), [3, 4, 5])
+        loaded.removeAll()
+        _ = cache.prepare(current: 0, pageCount: 10) { index in
+            loaded.append(index)
+            return index
+        }
+        XCTAssertEqual(loaded, [0, 1])
         XCTAssertEqual(PageWindow.indexes(current: 9, pageCount: 10), [8, 9])
         XCTAssertTrue(PageWindow.indexes(current: -1, pageCount: 10).isEmpty)
     }

@@ -1,3 +1,4 @@
+import CZlib
 import DuoReaderCore
 import XCTest
 
@@ -56,7 +57,7 @@ final class ArchiveTests: XCTestCase {
         let seven = try ComicArchive.open(url: fixture("screen.cb7"))
         XCTAssertEqual(seven.format, .cb7)
         let sevenCatalog = try catalogArchive(format: .cb7, members: seven.members())
-        XCTAssertEqual(sevenCatalog.slots.map(entryName).sorted(), ["page1.jpg", "page2.jpg"])
+        XCTAssertEqual(sevenCatalog.slots.map(entryName), ["page1.jpg", "page2.jpg"])
         XCTAssertEqual(Array(try seven.contents(named: "page2.jpg").prefix(3)), [0xFF, 0xD8, 0xFF])
 
         let tar = try ComicArchive.open(url: fixture("screen.cbt"))
@@ -106,6 +107,95 @@ final class ArchiveTests: XCTestCase {
         XCTAssertThrowsError(try archive.contents(named: "page.jpg")) { error in
             XCTAssertEqual(error as? ArchiveError, .encrypted)
         }
+    }
+
+    func testGNUBase256SizeAtUInt64MaxDoesNotTrap() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("huge-tar-\(UUID().uuidString).cbt")
+        try Data(gnuTarHeader(name: "page.jpg", size: UInt64.max)).write(to: url)
+        let archive = TarArchive(url: url)
+        XCTAssertThrowsError(try archive.members()) { error in
+            XCTAssertEqual(error as? ArchiveError, .entryTooLarge)
+        }
+    }
+
+    func testRAR5DictionaryAbove64MiBIsRefused() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("huge-dict-\(UUID().uuidString).cbr")
+        try Data(rar5Header(name: "page.jpg", dictionaryShift: 11)).write(to: url)
+        XCTAssertEqual(try Data(contentsOf: url).count, 47)
+        let archive = RarArchive(url: url)
+        XCTAssertThrowsError(try archive.contents(named: "page.jpg")) { error in
+            XCTAssertEqual(error as? ArchiveError, .entryTooLarge)
+        }
+    }
+
+    func testTruncatedRARAndSevenZipAreDamaged() throws {
+        for name in ["screen.cbr", "screen.cb7"] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("cut-\(name)-\(UUID().uuidString)")
+            let bytes = try Data(contentsOf: fixture(name)).prefix(40)
+            try Data(bytes).write(to: url)
+            XCTAssertThrowsError(try ComicArchive.open(url: url).members()) { error in
+                XCTAssertEqual(error as? ArchiveError, .damaged)
+            }
+        }
+    }
+
+    func testFlippedSevenZipIsDamaged() throws {
+        var bytes = try Data(contentsOf: fixture("screen.cb7"))
+        bytes[bytes.count / 2] ^= 0xFF
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("flip-\(UUID().uuidString).cb7")
+        try bytes.write(to: url)
+        XCTAssertThrowsError(try SevenZipArchive(url: url).members()) { error in
+            XCTAssertEqual(error as? ArchiveError, .damaged)
+        }
+    }
+
+    func testPasswordProtectedSevenZipIsEncrypted() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("locked-\(UUID().uuidString).cb7")
+        try Data(hex: encryptedSevenZip).write(to: url)
+        XCTAssertThrowsError(try SevenZipArchive(url: url).members()) { error in
+            XCTAssertEqual(error as? ArchiveError, .encrypted)
+        }
+    }
+
+    func testSevenZipFolderOver64MiBIsRefusedBeforeUnpack() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cb7-bomb-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let archive = root.appendingPathComponent("bomb.cb7")
+        for index in 0..<4 {
+            let file = root.appendingPathComponent("page\(index).jpg")
+            FileManager.default.createFile(atPath: file.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.truncate(atOffset: 20 * 1024 * 1024)
+            try handle.close()
+        }
+        let seven = URL(fileURLWithPath: "/usr/bin/7z")
+        guard FileManager.default.isExecutableFile(atPath: seven.path) else {
+            XCTFail("7z is required to build the folder-cap archive")
+            return
+        }
+        let process = Process()
+        process.executableURL = seven
+        process.currentDirectoryURL = root
+        process.arguments = ["a", "-mx=0", "-bso0", "-y", archive.path, "page0.jpg", "page1.jpg", "page2.jpg", "page3.jpg"]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        let started = ContinuousClock().now
+        XCTAssertThrowsError(try SevenZipArchive(url: archive).contents(named: "page0.jpg")) { error in
+            XCTAssertEqual(error as? ArchiveError, .entryTooLarge)
+        }
+        let elapsed = started.duration(to: .now)
+        XCTAssertLessThan(elapsed, .seconds(15))
+    }
+
+    func testReaderMessagesStayDistinct() {
+        XCTAssertEqual(readerMessage(for: ArchiveError.encrypted), "This book is protected by a password.")
+        XCTAssertEqual(readerMessage(for: ArchiveError.damaged), "This book is damaged.")
+        XCTAssertEqual(readerMessage(for: ArchiveError.entryTooLarge), "This book is too large to open.")
+        XCTAssertEqual(readerMessage(for: ArchiveError.unreadable), "This book is not supported.")
+        XCTAssertEqual(readerMessage(for: CatalogError.noPages), "This book has no pages.")
+        XCTAssertEqual(readerMessage(for: EpubError.notFixedLayout(.reflowable)), "This book is not supported.")
+        XCTAssertNotEqual(readerMessage(for: ArchiveError.encrypted), readerMessage(for: ArchiveError.damaged))
     }
 
     func testClaimedHugeEntryIsNotAllocated() throws {
@@ -233,4 +323,96 @@ private func le32(_ value: UInt32) -> Data {
         UInt8((value >> 16) & 0xFF),
         UInt8((value >> 24) & 0xFF)
     ])
+}
+
+private func gnuTarHeader(name: String, size: UInt64) -> Data {
+    var header = Data(count: 512)
+    let nameBytes = Array(name.utf8)
+    header.replaceSubrange(0..<nameBytes.count, with: nameBytes)
+    header[124] = 0x80
+    var remaining = size
+    for index in stride(from: 135, through: 125, by: -1) {
+        header[index] = UInt8(remaining & 0xFF)
+        remaining >>= 8
+    }
+    header[156] = 0x30
+    for index in 148..<156 { header[index] = 0x20 }
+    var sum = 0
+    for byte in header { sum += Int(byte) }
+    let digits = Array(String(format: "%06o", sum).utf8)
+    header.replaceSubrange(148..<(148 + digits.count), with: digits)
+    header[154] = 0
+    header[155] = 0x20
+    return header
+}
+
+private func rar5Header(name: String, dictionaryShift: Int) -> Data {
+    let signature = Data([0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00])
+    let main = rar5Block([0x01, 0x00, 0x00])
+    let compInfo = dictionaryShift << 10
+    var payload: [UInt8] = [
+        0x02, // file header
+        0x02, // data follows
+        0x00, // packed size
+        0x06, // unix time and crc32 are present
+        0x00, // unpacked size
+        0x00, // attributes
+        0x00, 0x00, 0x00, 0x00, // mtime
+        0x00, 0x00, 0x00, 0x00 // crc32
+    ]
+    payload.append(contentsOf: rar5Vint(compInfo))
+    payload.append(0x00)
+    let nameBytes = Array(name.utf8)
+    payload.append(contentsOf: rar5Vint(nameBytes.count))
+    payload.append(contentsOf: nameBytes)
+    return signature + main + rar5Block(payload)
+}
+
+private func rar5Block(_ payload: [UInt8]) -> Data {
+    let size = rar5Vint(payload.count)
+    var hashed = Data(size)
+    hashed.append(contentsOf: payload)
+    let crc = hashed.withUnsafeBytes { buffer in
+        comic_crc32(buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
+    }
+    return le32(crc) + hashed
+}
+
+private func rar5Vint(_ value: Int) -> [UInt8] {
+    var remaining = value
+    var bytes: [UInt8] = []
+    repeat {
+        var byte = UInt8(remaining & 0x7F)
+        remaining >>= 7
+        if remaining != 0 { byte |= 0x80 }
+        bytes.append(byte)
+    } while remaining != 0
+    return bytes
+}
+
+private let encryptedSevenZip = "377abcaf271c0004ba48b2c280000000000000002e00000000000000b48b8c33cfec6d80b02ab9eef2249a9f19adb1397966172e12a03f03e1963e766683598ae742ebfe616da3b2a5b0ea9f7a019dfce2839c92a3cda30350c4de735ca7372b6b4d78a122050dc669c542c2c0bf665e63b7efa7a2d87708b4cd6caba4f106aa8d2c56709c53ea74b47faec5113802d989947fc5104c4d5d932bd269652751c617061001097000070b0100012406f1070112530f6caadf82988d61e0f602b1e72a55533f0c6a0a01f201d0140000"
+
+private extension Data {
+    init(hex: String) {
+        var data = Data()
+        var byte: UInt8 = 0
+        var high = true
+        for character in hex {
+            let value: UInt8
+            switch character {
+            case "0"..."9": value = UInt8(character.asciiValue! - 48)
+            case "a"..."f": value = UInt8(character.asciiValue! - 87)
+            case "A"..."F": value = UInt8(character.asciiValue! - 55)
+            default: continue
+            }
+            if high {
+                byte = value << 4
+            } else {
+                byte |= value
+                data.append(byte)
+            }
+            high.toggle()
+        }
+        self = data
+    }
 }

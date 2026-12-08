@@ -40,6 +40,9 @@ public enum ComicArchive {
 
 enum ArchiveLimits {
     static let maxEntryBytes = 64 * 1024 * 1024
+    /// Unpacked bytes `SevenZipContainer.open` retains. SWCompression does not expose folder
+    /// boundaries, and one `open` keeps every folder, so this caps that total.
+    static let maxUnpackedFolderBytes = 64 * 1024 * 1024
 }
 
 enum FileBytes {
@@ -50,9 +53,16 @@ enum FileBytes {
     }
 
     static func size(_ url: URL) throws -> UInt64 {
-        let values = try url.resourceValues(forKeys: [.fileSizeKey])
-        guard let size = values.fileSize, size >= 0 else { throw ArchiveError.unreadable }
-        return UInt64(size)
+        // URL.resourceValues caches a size from before the file was written. The
+        // iOS large-file test then saw a short file and reported it as damaged.
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        } catch {
+            throw ArchiveError.unreadable
+        }
+        guard let size = attributes[.size] as? NSNumber else { throw ArchiveError.unreadable }
+        return size.uint64Value
     }
 
     static func read(_ url: URL, at offset: UInt64, count: Int) throws -> Data {

@@ -98,11 +98,12 @@ public func catalogPDF(pageCount: Int) throws -> PageCatalog {
 }
 
 public func epubRendition(opfXML: String) -> EpubRendition {
-    if opfXML.contains("pre-paginated") {
-        return .fixedLayout
-    }
-    if opfXML.contains("reflowable") {
-        return .reflowable
+    for tag in tags(named: "meta", in: opfXML) {
+        let property = attribute("property", in: tag)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard property == "rendition:layout" else { continue }
+        return classifyLayout(metaLayoutValue(tag, in: opfXML))
     }
     return .unknown
 }
@@ -172,6 +173,7 @@ func isComicPageName(_ name: String) -> Bool {
     if name.isEmpty || name.hasSuffix("/") { return false }
     let parts = name.split(separator: "/").map(String.init)
     if parts.contains("__MACOSX") { return false }
+    if parts.last?.hasPrefix("._") == true { return false }
     if parts.last?.compare("ComicInfo.xml", options: .caseInsensitive) == .orderedSame {
         return false
     }
@@ -191,23 +193,69 @@ private func itemRefs(_ xml: String) -> [String] {
     tags(named: "itemref", in: xml).compactMap { attribute("idref", in: $0) }
 }
 
+private func classifyLayout(_ value: String?) -> EpubRendition {
+    switch value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "pre-paginated":
+        return .fixedLayout
+    case "reflowable":
+        return .reflowable
+    default:
+        return .unknown
+    }
+}
+
+private func metaLayoutValue(_ tag: String, in xml: String) -> String? {
+    if let content = attribute("content", in: tag) { return content }
+    guard tag.hasSuffix(">"), !tag.hasSuffix("/>"), let range = xml.range(of: tag) else { return nil }
+    let rest = xml[range.upperBound...]
+    guard let end = rest.firstIndex(of: "<") else { return nil }
+    let text = rest[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? nil : String(text)
+}
+
 private func tags(named name: String, in xml: String) -> [String] {
     var found: [String] = []
     var search = xml.startIndex
-    let needle = "<" + name
-    while let start = xml.range(of: needle, range: search..<xml.endIndex) {
-        let after = start.upperBound
-        guard after < xml.endIndex else { break }
-        let next = xml[after]
-        guard next == " " || next == "/" || next == ">" || next == "\n" || next == "\t" else {
-            search = after
+    while search < xml.endIndex {
+        guard let open = xml.range(of: "<", range: search..<xml.endIndex) else { break }
+        var index = open.upperBound
+        if index < xml.endIndex {
+            let marker = xml[index]
+            if marker == "/" || marker == "!" || marker == "?" {
+                search = xml.index(after: index)
+                continue
+            }
+        }
+        let nameStart = index
+        while index < xml.endIndex, isXMLNameCharacter(xml[index]) {
+            index = xml.index(after: index)
+        }
+        let token = xml[nameStart..<index]
+        let local: Substring
+        if let colon = token.lastIndex(of: ":") {
+            local = token[token.index(after: colon)...]
+        } else {
+            local = token
+        }
+        guard local == Substring(name) else {
+            search = index < xml.endIndex ? index : xml.endIndex
             continue
         }
-        guard let end = xml.range(of: ">", range: after..<xml.endIndex) else { break }
-        found.append(String(xml[start.lowerBound..<end.upperBound]))
+        guard index < xml.endIndex else { break }
+        let next = xml[index]
+        guard next == " " || next == "/" || next == ">" || next == "\n" || next == "\t" || next == "\r" else {
+            search = index
+            continue
+        }
+        guard let end = xml.range(of: ">", range: index..<xml.endIndex) else { break }
+        found.append(String(xml[open.lowerBound..<end.upperBound]))
         search = end.upperBound
     }
     return found
+}
+
+private func isXMLNameCharacter(_ character: Character) -> Bool {
+    character.isLetter || character.isNumber || character == "_" || character == "-" || character == "." || character == ":"
 }
 
 private func attribute(_ name: String, in tag: String) -> String? {

@@ -18,6 +18,35 @@ public struct NeighbourCache<Value> {
 
     public init() {}
 
+    /// Indexes in the window that are not stored yet. Entries outside the window are dropped.
+    public mutating func indexesToLoad(
+        current: Int,
+        pageCount: Int,
+        radius: Int = PageWindow.neighbourRadius
+    ) -> [Int] {
+        let keep = PageWindow.indexes(current: current, pageCount: pageCount, radius: radius)
+        let keepSet = Set(keep)
+        stored = stored.filter { keepSet.contains($0.key) }
+        return keep.filter { stored[$0] == nil }
+    }
+
+    /// Stores loaded pages and drops anything outside the window.
+    @discardableResult
+    public mutating func store(
+        _ values: [Int: Value],
+        current: Int,
+        pageCount: Int,
+        radius: Int = PageWindow.neighbourRadius
+    ) -> Value? {
+        let keep = PageWindow.indexes(current: current, pageCount: pageCount, radius: radius)
+        let keepSet = Set(keep)
+        stored = stored.filter { keepSet.contains($0.key) }
+        for (index, value) in values where keepSet.contains(index) {
+            stored[index] = value
+        }
+        return stored[current]
+    }
+
     @discardableResult
     public mutating func prepare(
         current: Int,

@@ -239,7 +239,12 @@ int PASCAL RARReadHeaderEx(HANDLE hArcData,struct RARHeaderDataEx *D)
       // open callback for RAR5 archives and if password is invalid.
       if (Data->Arc.FailedHeaderDecryption)
         return ERAR_BAD_PASSWORD;
-      
+
+      // Stopping on the end-of-archive header is a clean end. Stopping on any
+      // other header means the next block was cut off.
+      if (Data->Arc.GetHeaderType()!=HEAD_ENDARC)
+        return ERAR_BAD_DATA;
+
       return ERAR_END_ARCHIVE;
     }
     FileHeader *hd=&Data->Arc.FileHead;
@@ -448,6 +453,15 @@ void PASCAL RARSetChangeVolProc(HANDLE hArcData,CHANGEVOLPROC ChangeVolProc)
 {
   DataSet *Data=(DataSet *)hArcData;
   Data->Cmd.ChangeVolProc=ChangeVolProc;
+}
+
+
+extern "C" void PASCAL RARSetDictionaryLimit(HANDLE hArcData,unsigned long long bytes)
+{
+  DataSet *Data=(DataSet *)hArcData;
+  if (Data==nullptr)
+    return;
+  Data->Cmd.WinSizeLimit=bytes;
 }
 
 

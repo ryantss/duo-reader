@@ -27,7 +27,9 @@ public struct TarArchive: ComicContainer, Sendable {
         var longName: String?
         var paxName: String?
         var entries: [TarEntry] = []
-        while cursor + 512 <= fileSize {
+        while true {
+            let (headerEnd, headerOverflow) = cursor.addingReportingOverflow(512)
+            if headerOverflow || headerEnd > fileSize { break }
             let header = try FileBytes.read(url, at: cursor, count: 512)
             if header.allSatisfy({ $0 == 0 }) { break }
             guard tarChecksum(header) else { throw ArchiveError.damaged }
@@ -37,37 +39,44 @@ public struct TarArchive: ComicContainer, Sendable {
             let name = normalizedArchiveName(paxName ?? longName ?? rawName)
             longName = nil
             paxName = nil
-            let dataOffset = cursor + 512
-            let blocks = (size + 511) / 512
-            let next = dataOffset + blocks * 512
-            guard next <= fileSize || type == 0x4C || type == 0x78 else { throw ArchiveError.damaged }
+            let remaining = fileSize - headerEnd
+            if size > UInt64(ArchiveLimits.maxEntryBytes) { throw ArchiveError.entryTooLarge }
+            if size > remaining { throw ArchiveError.damaged }
+            let next = try tarNextOffset(headerEnd: headerEnd, size: size)
+            let byteCount = Int(size)
             switch type {
             case 0x4C: // GNU long name
-                try requireEntrySize(Int(size))
-                longName = stringFromTar(try FileBytes.read(url, at: dataOffset, count: Int(size)))
+                longName = stringFromTar(try FileBytes.read(url, at: headerEnd, count: byteCount))
             case 0x78: // pax extended header
-                try requireEntrySize(Int(size))
-                let body = try FileBytes.read(url, at: dataOffset, count: Int(size))
+                let body = try FileBytes.read(url, at: headerEnd, count: byteCount)
                 if let path = paxPath(body) { paxName = path }
             case 0x35: // directory
-                entries.append(TarEntry(name: name, isDirectory: true, offset: dataOffset, size: 0))
+                entries.append(TarEntry(name: name, isDirectory: true, offset: headerEnd, size: 0))
             case 0x00, 0x30: // regular file
-                guard size <= UInt64(Int.max) else { throw ArchiveError.entryTooLarge }
                 let isDirectory = name.hasSuffix("/")
                 entries.append(TarEntry(
                     name: name,
                     isDirectory: isDirectory,
-                    offset: dataOffset,
-                    size: isDirectory ? 0 : Int(size)
+                    offset: headerEnd,
+                    size: isDirectory ? 0 : byteCount
                 ))
             default:
                 break
             }
-            guard next >= cursor + 512 else { throw ArchiveError.damaged }
+            guard next > cursor else { throw ArchiveError.damaged }
             cursor = next
         }
         return entries
     }
+}
+
+private func tarNextOffset(headerEnd: UInt64, size: UInt64) throws -> UInt64 {
+    let blocks = size / 512 + (size % 512 == 0 ? 0 : 1)
+    let (blockBytes, multiplyOverflow) = blocks.multipliedReportingOverflow(by: 512)
+    if multiplyOverflow { throw ArchiveError.entryTooLarge }
+    let (next, addOverflow) = headerEnd.addingReportingOverflow(blockBytes)
+    if addOverflow { throw ArchiveError.damaged }
+    return next
 }
 
 private struct TarEntry {

@@ -3,8 +3,10 @@
 
 The pictures are drawn here. Nothing in that folder is a third-party book.
 ZIP, tar, PDF, and EPUB are written with the Python standard library.
+Regenerating the pictures needs Pillow, and the HEIC page needs heif-enc.
 7z uses the 7z binary. RAR uses the rar binary (RAR 6.24 wrote the committed
-archives). Those two tools are not linked into the app.
+archives). Those tools are not linked into the app. CI runs the committed
+fixtures and does not regenerate them.
 """
 
 import io

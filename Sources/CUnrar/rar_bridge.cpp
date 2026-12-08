@@ -9,6 +9,7 @@
 
 #include "comic_rar.h"
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -77,6 +78,22 @@ std::string entryName(const RARHeaderDataEx &header) {
     return name;
 }
 
+int mapProcess(int result) {
+    if (result == ERAR_SUCCESS || result == ERAR_END_ARCHIVE) {
+        return kOk;
+    }
+    if (result == ERAR_MISSING_PASSWORD || result == ERAR_BAD_PASSWORD) {
+        return kEncrypted;
+    }
+    if (result == ERAR_LARGE_DICT) {
+        return kTooLarge;
+    }
+    if (result == ERAR_EOPEN) {
+        return kUnreadable;
+    }
+    return kDamaged;
+}
+
 int mapOpen(unsigned int result, unsigned int flags) {
     if (result == ERAR_SUCCESS) {
         if ((flags & ROADF_ENCHEADERS) != 0) {
@@ -93,7 +110,9 @@ int mapOpen(unsigned int result, unsigned int flags) {
     return kDamaged;
 }
 
-HANDLE openArchive(const char *path, unsigned int mode, int *status) {
+extern "C" void RARSetDictionaryLimit(HANDLE archive, unsigned long long bytes);
+
+HANDLE openArchive(const char *path, unsigned int mode, int *status, unsigned int *flags) {
     std::string storage(path == nullptr ? "" : path);
     char emptyName[] = "";
     RAROpenArchiveDataEx data;
@@ -102,6 +121,9 @@ HANDLE openArchive(const char *path, unsigned int mode, int *status) {
     data.OpenMode = mode;
     HANDLE handle = RAROpenArchiveEx(&data);
     *status = mapOpen(data.OpenResult, data.Flags);
+    if (flags != nullptr) {
+        *flags = data.Flags;
+    }
     if (handle == nullptr || *status != kOk) {
         if (handle != nullptr) {
             RARCloseArchive(handle);
@@ -123,7 +145,7 @@ ComicRarList comic_rar_list(const char *path) {
         return list;
     }
     int status = kOk;
-    HANDLE handle = openArchive(path, RAR_OM_LIST, &status);
+    HANDLE handle = openArchive(path, RAR_OM_LIST, &status, nullptr);
     if (handle == nullptr) {
         list.status = status;
         return list;
@@ -137,7 +159,7 @@ ComicRarList comic_rar_list(const char *path) {
             break;
         }
         if (headerResult != ERAR_SUCCESS) {
-            status = headerResult == ERAR_MISSING_PASSWORD ? kEncrypted : kDamaged;
+            status = mapProcess(headerResult);
             break;
         }
         const std::string name = entryName(header);
@@ -154,7 +176,7 @@ ComicRarList comic_rar_list(const char *path) {
         items.push_back(item);
         const int process = RARProcessFile(handle, RAR_SKIP, nullptr, nullptr);
         if (process != ERAR_SUCCESS) {
-            status = process == ERAR_MISSING_PASSWORD ? kEncrypted : kDamaged;
+            status = mapProcess(process);
             break;
         }
     }
@@ -203,10 +225,13 @@ int comic_rar_extract(const char *path, const char *name, uint8_t **bytes, size_
         return kUnreadable;
     }
     int status = kOk;
-    HANDLE handle = openArchive(path, RAR_OM_EXTRACT, &status);
+    unsigned int flags = 0;
+    HANDLE handle = openArchive(path, RAR_OM_EXTRACT, &status, &flags);
     if (handle == nullptr) {
         return status;
     }
+    RARSetDictionaryLimit(handle, kMaxEntryBytes);
+    const bool solid = (flags & ROADF_SOLID) != 0;
     Job job;
     job.want = name;
     RARSetCallback(handle, onUnrar, reinterpret_cast<LPARAM>(&job));
@@ -219,23 +244,39 @@ int comic_rar_extract(const char *path, const char *name, uint8_t **bytes, size_
             break;
         }
         if (headerResult != ERAR_SUCCESS) {
-            status = headerResult == ERAR_MISSING_PASSWORD ? kEncrypted : kDamaged;
+            status = mapProcess(headerResult);
             break;
         }
+        const bool directory = (header.Flags & RHDF_DIRECTORY) != 0;
         const bool match = entryName(header) == job.want;
+        const uint64_t unpacked = static_cast<uint64_t>(header.UnpSize) |
+                                  (static_cast<uint64_t>(header.UnpSizeHigh) << 32);
+        const bool willDecode = match || solid;
+        if (willDecode && header.DictSize > kMaxDictionaryKB) {
+            status = kTooLarge;
+            break;
+        }
+        if (match && !directory && unpacked > kMaxEntryBytes) {
+            status = kTooLarge;
+            break;
+        }
         job.capture = match;
-        const int process = RARProcessFile(handle, RAR_TEST, nullptr, nullptr);
+        const int operation = match ? RAR_TEST : RAR_SKIP;
+        const int process = RARProcessFile(handle, operation, nullptr, nullptr);
         job.capture = false;
         if (job.status != kOk) {
             status = job.status;
             break;
         }
         if (process != ERAR_SUCCESS) {
-            status = process == ERAR_MISSING_PASSWORD ? kEncrypted : kDamaged;
+            status = mapProcess(process);
             break;
         }
         if (match) {
             found = true;
+            if (!directory && job.bytes.size() != unpacked) {
+                status = kDamaged;
+            }
             break;
         }
     }
