@@ -94,10 +94,11 @@ int mapOpen(unsigned int result, unsigned int flags) {
 }
 
 HANDLE openArchive(const char *path, unsigned int mode, int *status) {
-    std::string storage(path);
+    std::string storage(path == nullptr ? "" : path);
+    char emptyName[] = "";
     RAROpenArchiveDataEx data;
     std::memset(&data, 0, sizeof(data));
-    data.ArcName = storage.data();
+    data.ArcName = storage.empty() ? emptyName : &storage[0];
     data.OpenMode = mode;
     HANDLE handle = RAROpenArchiveEx(&data);
     *status = mapOpen(data.OpenResult, data.Flags);
