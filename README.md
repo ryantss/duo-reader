@@ -49,8 +49,8 @@ scripts/verify/verify.sh
 
 - `artifacts/verify/library-portrait.png` (cover, 1398x2034)
 - `artifacts/verify/library-landscape.png` (cover, 2034x1398)
-- `artifacts/verify/library-inner-portrait.png` (inner display, 1878x2670)
-- `artifacts/verify/library-inner-landscape.png` (inner display, 2670x1878)
+- `artifacts/verify/library-inner-landscape.png` (inner display, device portrait, 2853x2007)
+- `artifacts/verify/library-inner-portrait.png` (inner display, device landscape, 2007x2853)
 - `artifacts/verify/library-rotate.mp4`
 - `artifacts/verify/summary.txt`
 - `artifacts/DuoReader.xcresult`

@@ -160,19 +160,29 @@ require_display() {
   fi
 }
 
-shoot_landscape() {
+# Try device orientations until the screenshot matches. hinge confirm means the
+# device orientation changed; the inner panel is mounted sideways, so device
+# portrait is a landscape inner image.
+shoot_matching() {
   destination="$1"
-  size="$2"
-  hinge -d "$UDID" orient landscape-left
-  sleep 2
-  xcrun simctl io "$IO_TARGET" screenshot --display="$SIM_DISPLAY" "$destination"
-  if ! python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$destination" "$size"; then
-    echo "landscape-left did not match ${size}; trying landscape-right"
-    hinge -d "$UDID" orient landscape-right
+  kind="$2"
+  size="$3"
+  shift 3
+  previous=""
+  for orient in "$@"; do
+    if [ -n "$previous" ]; then
+      echo "${previous} did not match ${size}; trying ${orient}"
+    fi
+    previous=$orient
+    hinge -d "$UDID" orient "$orient"
     sleep 2
     xcrun simctl io "$IO_TARGET" screenshot --display="$SIM_DISPLAY" "$destination"
-    python3 "$ROOT/scripts/verify/check_capture.py" png-landscape "$destination" "$size"
-  fi
+    if python3 "$ROOT/scripts/verify/check_capture.py" "$kind" "$destination" "$size"; then
+      printf 'orientation=%s size=%s\n' "$orient" "$size" | tee -a "$SUMMARY"
+      return 0
+    fi
+  done
+  return 1
 }
 
 booted_count=$(xcrun simctl list devices | grep -c '(Booted)' || true)
@@ -206,7 +216,7 @@ sleep 1
 
 current_step=cover-landscape
 LANDSCAPE="$EVIDENCE/library-landscape.png"
-shoot_landscape "$LANDSCAPE" 2034x1398
+shoot_matching "$LANDSCAPE" png-landscape 2034x1398 landscape-left landscape-right
 pass "screenshot cover landscape"
 
 kill -INT "$VIDEO_PID" || true
@@ -218,7 +228,7 @@ pass video
 
 # Unfold onto the inner display. Do not reuse the cover screenshot if this does not happen.
 # The default confirmation window is 2s. On this simulator the angle often needs longer.
-current_step=inner-portrait
+current_step=unfold
 if ! hinge -d "$UDID" -t 8 open >"$EVIDENCE/hinge-open.txt" 2>&1; then
   echo "hinge open did not confirm 180 degrees within 8s; retrying once" | tee -a "$SUMMARY"
   cat "$EVIDENCE/hinge-open.txt" | tee -a "$SUMMARY"
@@ -232,21 +242,26 @@ if ! hinge -d "$UDID" -t 8 open >"$EVIDENCE/hinge-open.txt" 2>&1; then
 fi
 cat "$EVIDENCE/hinge-open.txt"
 sleep 3
-hinge -d "$UDID" orient portrait
-sleep 2
 xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader
 sleep 2
 require_display LCD-1
-INNER_PORTRAIT="$EVIDENCE/library-inner-portrait.png"
-xcrun simctl io "$IO_TARGET" screenshot --display="$SIM_DISPLAY" "$INNER_PORTRAIT"
-python3 "$ROOT/scripts/verify/check_capture.py" png-portrait "$INNER_PORTRAIT" 1878x2670
-pass "screenshot inner portrait"
+# The physical inner panel is 1878x2670. This simulator does not screenshot that.
+# devicectl reports LCD-1 native size 2007x2853 at scale 3. simctl writes the
+# rotated framebuffer: 2853x2007 while the device orientation is portrait (the
+# interface is landscape, which is how the inner display opens) and 2007x2853
+# while the device orientation is landscape (the interface is portrait).
+printf 'inner_framebuffer=2853x2007 device-portrait (landscape interface); 2007x2853 device-landscape (portrait interface); physical panel 1878x2670 is not the simctl size\n' | tee -a "$SUMMARY"
 
 current_step=inner-landscape
 INNER_LANDSCAPE="$EVIDENCE/library-inner-landscape.png"
-shoot_landscape "$INNER_LANDSCAPE" 2670x1878
+shoot_matching "$INNER_LANDSCAPE" png-landscape 2853x2007 portrait
 pass "screenshot inner landscape"
 
-printf 'device=%s\nruntime=%s\nudid=%s\ncover_display=LCD\ninner_display=LCD-1\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" > "$EVIDENCE/device.txt"
+current_step=inner-portrait
+INNER_PORTRAIT="$EVIDENCE/library-inner-portrait.png"
+shoot_matching "$INNER_PORTRAIT" png-portrait 2007x2853 landscape-left landscape-right
+pass "screenshot inner portrait"
+
+printf 'device=%s\nruntime=%s\nudid=%s\ncover_display=LCD\ninner_display=LCD-1\ninner_landscape=2853x2007\ninner_portrait=2007x2853\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" > "$EVIDENCE/device.txt"
 current_step=done
 pass verify
