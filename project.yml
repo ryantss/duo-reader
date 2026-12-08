@@ -1,0 +1,78 @@
+name: DuoReader
+options:
+  bundleIdPrefix: com.ryantss
+  deploymentTarget:
+    iOS: "27.1"
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: ""
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    DEVELOPMENT_TEAM: ""
+    ENABLE_DEBUG_DYLIB: NO
+    IPHONEOS_DEPLOYMENT_TARGET: "27.1"
+packages:
+  DuoReaderCore:
+    path: .
+targets:
+  DuoReader:
+    type: application
+    platform: iOS
+    deploymentTarget: "27.1"
+    sources:
+      - path: App/DuoReader
+    dependencies:
+      - package: DuoReaderCore
+        product: DuoReaderCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryantss.duoreader
+        PRODUCT_NAME: DuoReader
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: DuoReader
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+    scheme:
+      gatherCoverageData: false
+      testTargets:
+        - DuoReaderTests
+        - name: DuoReaderUITests
+          parallelizable: false
+  DuoReaderTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "27.1"
+    sources:
+      - path: App/DuoReaderTests
+    dependencies:
+      - target: DuoReader
+      - package: DuoReaderCore
+        product: DuoReaderCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryantss.duoreader.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/DuoReader.app/DuoReader"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  DuoReaderUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "27.1"
+    sources:
+      - path: App/DuoReaderUITests
+    dependencies:
+      - target: DuoReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryantss.duoreader.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: DuoReader
