@@ -39,13 +39,13 @@ jobs:
               platform=ubuntu26.04
               web=ubuntu2604
               checksum=0e408a922a6f00955cbc61ef7a1c40cee3bdbbecb7d50b98ad9aa3b943045613
-              packages="binutils binutils-gold git gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libgcc-15-dev libpython3-dev libsqlite3-0 libstdc++-15-dev libxml2-dev libncurses-dev libz3-dev pkg-config tzdata unzip zip zlib1g-dev"
+              packages="7zip binutils binutils-gold git gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libgcc-15-dev libpython3-dev libsqlite3-0 libstdc++-15-dev libxml2-dev libncurses-dev libz3-dev pkg-config tzdata unzip zip zlib1g-dev"
               ;;
             24.04)
               platform=ubuntu24.04
               web=ubuntu2404
               checksum=9456e95bcbf73849dde44c90e94c6e4f747f72b35f70891eb7ea8562a2aea202
-              packages="binutils git gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev libncurses-dev libpython3-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libz3-dev pkg-config tzdata zip unzip zlib1g-dev"
+              packages="7zip binutils git gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev libncurses-dev libpython3-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libz3-dev pkg-config tzdata zip unzip zlib1g-dev"
               ;;
             *)
               echo "Ubuntu $VERSION_ID is not supported for this Swift install"
@@ -147,6 +147,7 @@ jobs:
             artifacts/verify/*.png
             artifacts/verify/*.mp4
             artifacts/verify/*.txt
+            artifacts/verify/large-file.txt
           if-no-files-found: ignore
       - name: Upload test results
         if: always()

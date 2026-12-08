@@ -4,24 +4,38 @@ import SwiftUI
 
 @MainActor
 @Observable
-final class ReaderModel {
+final class ReaderModel: @unchecked Sendable {
     private(set) var image: CGImage?
     private(set) var status: String
-    private let comic: OpenedComic?
-    private var cache = NeighbourCache<CGImage>()
+    private var comic: OpenedComic?
+    private let loader = PageLoader()
     private var index = 0
     private var maxPixel = 2048
 
     init(url: URL?) {
-        if let url, let comic = try? OpenedComic.open(url: url) {
-            self.comic = comic
-            self.status = ""
-            self.image = nil
-            show(0)
-        } else {
-            self.comic = nil
-            self.status = "Could not open this book."
-            self.image = nil
+        status = ""
+        image = nil
+        comic = nil
+        guard let url else {
+            status = "Could not open this book."
+            return
+        }
+        Task.detached {
+            let opened: Result<OpenedComic, Error>
+            do {
+                opened = .success(try OpenedComic.open(url: url))
+            } catch {
+                opened = .failure(error)
+            }
+            await MainActor.run {
+                switch opened {
+                case .success(let comic):
+                    self.comic = comic
+                    self.show(0)
+                case .failure(let error):
+                    self.status = readerMessage(for: error)
+                }
+            }
         }
     }
 
@@ -30,7 +44,7 @@ final class ReaderModel {
         let capped = min(4096, value)
         guard capped != maxPixel else { return }
         maxPixel = capped
-        cache = NeighbourCache()
+        loader.reset()
         show(index)
     }
 
@@ -39,20 +53,83 @@ final class ReaderModel {
     }
 
     private func show(_ next: Int) {
-        guard let comic, comic.catalog.pageCount > 0 else {
-            status = "Could not open this book."
+        guard let comic else { return }
+        guard comic.catalog.pageCount > 0 else {
+            status = readerMessage(for: CatalogError.noPages)
             return
         }
         let clamped = min(max(0, next), comic.catalog.pageCount - 1)
         index = clamped
-        do {
-            image = try cache.prepare(current: clamped, pageCount: comic.catalog.pageCount) { offset in
-                try comic.image(for: comic.catalog.slots[offset], maxPixel: maxPixel)
+        let token = loader.begin()
+        let maxPixel = self.maxPixel
+        let pageCount = comic.catalog.pageCount
+        status = "Page \(clamped + 1) of \(pageCount)"
+        Task.detached { [loader, comic] in
+            do {
+                let sent = SendableImage(
+                    image: try loader.image(token: token, comic: comic, index: clamped, maxPixel: maxPixel)
+                )
+                await MainActor.run {
+                    guard loader.isCurrent(token) else { return }
+                    self.image = sent.image
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                await MainActor.run {
+                    guard loader.isCurrent(token) else { return }
+                    self.status = readerMessage(for: error)
+                }
             }
-            status = "Page \(clamped + 1) of \(comic.catalog.pageCount)"
-        } catch {
-            status = "Could not open this book."
         }
+    }
+}
+
+private struct SendableImage: @unchecked Sendable {
+    let image: CGImage?
+}
+
+private final class PageLoader: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cache = NeighbourCache<CGImage>()
+    private var token = 0
+
+    func begin() -> Int {
+        lock.lock()
+        token += 1
+        let value = token
+        lock.unlock()
+        return value
+    }
+
+    func isCurrent(_ value: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return token == value
+    }
+
+    func reset() {
+        lock.lock()
+        cache = NeighbourCache()
+        token += 1
+        lock.unlock()
+    }
+
+    func image(token requested: Int, comic: OpenedComic, index: Int, maxPixel: Int) throws -> CGImage? {
+        lock.lock()
+        let missing = cache.indexesToLoad(current: index, pageCount: comic.catalog.pageCount)
+        lock.unlock()
+
+        var loaded: [Int: CGImage] = [:]
+        for offset in missing {
+            guard isCurrent(requested) else { throw CancellationError() }
+            loaded[offset] = try comic.image(for: comic.catalog.slots[offset], maxPixel: maxPixel)
+        }
+
+        lock.lock()
+        defer { lock.unlock() }
+        guard token == requested else { throw CancellationError() }
+        return cache.store(loaded, current: index, pageCount: comic.catalog.pageCount)
     }
 }
 

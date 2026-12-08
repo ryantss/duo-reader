@@ -115,6 +115,22 @@ if not boot(240):
 PY
 pass "boot $DEVICE_NAME ($UDID)"
 
+prove_reader_pages() {
+  current_step=reader-pages
+  xcodebuild test-without-building \
+    -project "$ROOT/DuoReader.xcodeproj" \
+    -scheme DuoReader \
+    -destination "platform=iOS Simulator,id=$UDID" \
+    -derivedDataPath "$ROOT/artifacts/DerivedData" \
+    -only-testing:DuoReaderUITests/ReaderScreenTests \
+    CODE_SIGN_STYLE=Manual \
+    CODE_SIGN_IDENTITY= \
+    CODE_SIGNING_ALLOWED=NO \
+    CODE_SIGNING_REQUIRED=NO \
+    DEVELOPMENT_TEAM=
+  pass "reader page labels on the active display"
+}
+
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   printf -- '- Simulator: %s, runtime %s, udid %s\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" >> "$GITHUB_STEP_SUMMARY"
 fi
@@ -136,6 +152,12 @@ xcodebuild test \
 container=$(xcrun simctl get_app_container "$UDID" com.ryantss.duoreader data 2>/dev/null || true)
 if [ -n "$container" ] && [ -f "$container/Documents/large-file.txt" ]; then
   cp "$container/Documents/large-file.txt" "$EVIDENCE/large-file.txt"
+fi
+if ! grep -q LARGE_FILE "$EVIDENCE/large-file.txt" 2>/dev/null; then
+  found=$(find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID" -name large-file.txt -print -quit 2>/dev/null || true)
+  if [ -n "$found" ]; then
+    cp "$found" "$EVIDENCE/large-file.txt"
+  fi
 fi
 if ! grep -q LARGE_FILE "$EVIDENCE/large-file.txt" 2>/dev/null; then
   grep LARGE_FILE "$EVIDENCE/xcodebuild.log" > "$EVIDENCE/large-file.txt" || true
@@ -345,6 +367,7 @@ for fmt in cbz cbr cb7 cbt folder pdf epub; do
   python3 "$ROOT/scripts/verify/check_capture.py" png "$shot" "$INNER_LANDSCAPE_SIZE"
   pass "screenshot reader ${fmt} inner"
 done
+prove_reader_pages
 
 current_step=reader-video
 READER_VIDEO="$EVIDENCE/reader-paging.mp4"
@@ -373,6 +396,7 @@ for fmt in cbz cbr cb7 cbt folder pdf epub; do
   python3 "$ROOT/scripts/verify/check_capture.py" png-portrait "$shot" 1398x2034
   pass "screenshot reader ${fmt} cover"
 done
+prove_reader_pages
 
 printf 'device=%s\nruntime=%s\nudid=%s\ncover_display=LCD\ninner_display=LCD-1\ninner_portrait=%s\ninner_landscape=%s\n' \
   "$DEVICE_NAME" "$RUNTIME" "$UDID" "$INNER_PORTRAIT_SIZE" "$INNER_LANDSCAPE_SIZE" > "$EVIDENCE/device.txt"

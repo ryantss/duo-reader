@@ -5,12 +5,13 @@ import ImageIO
 import PDFKit
 import UIKit
 
-@MainActor
-final class OpenedComic {
+final class OpenedComic: @unchecked Sendable {
     let catalog: PageCatalog
     private let container: (any ComicContainer)?
     private let root: URL?
     private let pdf: PDFDocument?
+    /// PDFKit is not safe to use from two threads. Open and draw share this queue.
+    private static let pdfQueue = DispatchQueue(label: "duoreader.pdf")
 
     init(catalog: PageCatalog, container: (any ComicContainer)?, root: URL?, pdf: PDFDocument?) {
         self.catalog = catalog
@@ -32,9 +33,10 @@ final class OpenedComic {
         let opened: OpenedComic
         switch detection.format {
         case .pdf:
-            guard let document = PDFDocument(url: url) else { throw ArchiveError.damaged }
+            guard let document = pdfQueue.sync(execute: { PDFDocument(url: url) }) else { throw ArchiveError.damaged }
+            let pageCount = pdfQueue.sync { document.pageCount }
             opened = OpenedComic(
-                catalog: try catalogPDF(pageCount: document.pageCount),
+                catalog: try catalogPDF(pageCount: pageCount),
                 container: nil,
                 root: nil,
                 pdf: document
@@ -83,8 +85,10 @@ final class OpenedComic {
             guard let root else { throw ArchiveError.damaged }
             return try Self.downsample(Data(contentsOf: root.appendingPathComponent(ref.relativePath)), maxPixel: maxPixel)
         case .pdf(let index):
-            guard let pdf, let page = pdf.page(at: index.value) else { throw ArchiveError.damaged }
-            return try Self.render(page, maxPixel: maxPixel)
+            return try Self.pdfQueue.sync {
+                guard let pdf, let page = pdf.page(at: index.value) else { throw ArchiveError.damaged }
+                return try Self.render(page, maxPixel: maxPixel)
+            }
         }
     }
 
