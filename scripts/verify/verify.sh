@@ -90,17 +90,28 @@ import sys
 
 udid = sys.argv[1]
 booted_by_us = sys.argv[2] == "1"
-if booted_by_us:
+
+def boot(status_timeout):
+    global booted_by_us
+    if booted_by_us:
+        try:
+            subprocess.run(["xcrun", "simctl", "boot", udid], check=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            print("simctl boot did not return within 120 seconds", file=sys.stderr)
+            return False
     try:
-        subprocess.run(["xcrun", "simctl", "boot", udid], check=True, timeout=90)
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=status_timeout)
     except subprocess.TimeoutExpired:
-        print("simctl boot did not return within 90 seconds", file=sys.stderr)
+        print(f"simulator did not finish booting within {status_timeout} seconds", file=sys.stderr)
+        return False
+    return True
+
+if not boot(240):
+    print("retrying simulator boot", file=sys.stderr)
+    subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False, timeout=60)
+    booted_by_us = True
+    if not boot(240):
         sys.exit(1)
-try:
-    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=180)
-except subprocess.TimeoutExpired:
-    print("simulator did not finish booting within 180 seconds", file=sys.stderr)
-    sys.exit(1)
 PY
 pass "boot $DEVICE_NAME ($UDID)"
 
