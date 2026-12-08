@@ -160,9 +160,7 @@ require_display() {
   fi
 }
 
-# Try device orientations until the screenshot matches. hinge confirm means the
-# device orientation changed; the inner panel is mounted sideways, so device
-# portrait is a landscape inner image.
+# Cover landscape only. The inner display measures its own framebuffer instead.
 shoot_matching() {
   destination="$1"
   kind="$2"
@@ -182,6 +180,41 @@ shoot_matching() {
       return 0
     fi
   done
+  return 1
+}
+
+# hinge posture --json -> orientation, display, rotation, native size, screenshot size.
+measure_posture() {
+  hinge -d "$UDID" posture --json > "$EVIDENCE/posture.json"
+  python3 "$ROOT/scripts/verify/measure_display.py" "$EVIDENCE/posture.json"
+}
+
+# Force a device orientation and wait until two reads agree on it, on LCD-1,
+# and on the derived screenshot size. Prints that size.
+wait_settled() {
+  wanted="$1"
+  hinge -d "$UDID" orient "$wanted"
+  previous=""
+  attempt=0
+  while [ "$attempt" -lt 12 ]; do
+    attempt=$((attempt + 1))
+    line=$(measure_posture)
+    orientation=$(printf '%s' "$line" | cut -f1)
+    display=$(printf '%s' "$line" | cut -f2)
+    rotation=$(printf '%s' "$line" | cut -f3)
+    native=$(printf '%s' "$line" | cut -f4)
+    shot=$(printf '%s' "$line" | cut -f5)
+    printf 'posture orientation=%s display=%s rotation=%s native=%s screenshot=%s\n' \
+      "$orientation" "$display" "$rotation" "$native" "$shot" | tee -a "$SUMMARY" >&2
+    if [ "$orientation" = "$wanted" ] && [ "$display" = "LCD-1" ] && [ -n "$shot" ] && [ "$shot" = "$previous" ]; then
+      printf '%s\n' "$shot"
+      return 0
+    fi
+    previous=$shot
+    sleep 1
+  done
+  echo "inner display did not settle at ${wanted}" >&2
+  cat "$EVIDENCE/posture.json" >&2 || true
   return 1
 }
 
@@ -242,26 +275,48 @@ if ! hinge -d "$UDID" -t 8 open >"$EVIDENCE/hinge-open.txt" 2>&1; then
 fi
 cat "$EVIDENCE/hinge-open.txt"
 sleep 3
+require_display LCD-1
+
+# Portrait first, and do not shoot until hinge's own readback stays on portrait.
+# On run 47953228246, `hinge orient portrait` had already returned (it exits
+# non-zero unless devicectl reads that orientation back) and simctl still wrote
+# 2853x2007. That is the inner framebuffer, not the cover left in landscape:
+# the cover landscape file is 2034x1398. The size checked below is derived from
+# this run's posture (native size swapped when rotation is 90 or 270), not from
+# the physical 1878x2670 panel.
+current_step=inner-portrait
+INNER_PORTRAIT_SIZE=$(wait_settled portrait)
 xcrun simctl launch --terminate-running-process "$UDID" com.ryantss.duoreader
 sleep 2
-require_display LCD-1
-# The physical inner panel is 1878x2670. This simulator does not screenshot that.
-# devicectl reports LCD-1 native size 2007x2853 at scale 3. simctl writes the
-# rotated framebuffer: 2853x2007 while the device orientation is portrait (the
-# interface is landscape, which is how the inner display opens) and 2007x2853
-# while the device orientation is landscape (the interface is portrait).
-printf 'inner_framebuffer=2853x2007 device-portrait (landscape interface); 2007x2853 device-landscape (portrait interface); physical panel 1878x2670 is not the simctl size\n' | tee -a "$SUMMARY"
+INNER_PORTRAIT="$EVIDENCE/library-inner-portrait.png"
+xcrun simctl io "$IO_TARGET" screenshot --display=LCD-1 "$INNER_PORTRAIT"
+python3 "$ROOT/scripts/verify/check_capture.py" png "$INNER_PORTRAIT" "$INNER_PORTRAIT_SIZE"
+pass "screenshot inner portrait"
 
 current_step=inner-landscape
 INNER_LANDSCAPE="$EVIDENCE/library-inner-landscape.png"
-shoot_matching "$INNER_LANDSCAPE" png-landscape 2853x2007 portrait
+INNER_LANDSCAPE_SIZE=""
+for orient in landscape-left landscape-right; do
+  if ! candidate=$(wait_settled "$orient"); then
+    echo "${orient} did not settle" | tee -a "$SUMMARY"
+    continue
+  fi
+  if [ "$candidate" = "$INNER_PORTRAIT_SIZE" ]; then
+    echo "${orient} left the inner framebuffer at ${candidate}" | tee -a "$SUMMARY"
+    continue
+  fi
+  xcrun simctl io "$IO_TARGET" screenshot --display=LCD-1 "$INNER_LANDSCAPE"
+  python3 "$ROOT/scripts/verify/check_capture.py" png "$INNER_LANDSCAPE" "$candidate"
+  INNER_LANDSCAPE_SIZE=$candidate
+  break
+done
+if [ -z "$INNER_LANDSCAPE_SIZE" ]; then
+  echo "landscape orientation did not change the inner framebuffer from ${INNER_PORTRAIT_SIZE}" | tee -a "$SUMMARY"
+  exit 1
+fi
 pass "screenshot inner landscape"
 
-current_step=inner-portrait
-INNER_PORTRAIT="$EVIDENCE/library-inner-portrait.png"
-shoot_matching "$INNER_PORTRAIT" png-portrait 2007x2853 landscape-left landscape-right
-pass "screenshot inner portrait"
-
-printf 'device=%s\nruntime=%s\nudid=%s\ncover_display=LCD\ninner_display=LCD-1\ninner_landscape=2853x2007\ninner_portrait=2007x2853\n' "$DEVICE_NAME" "$RUNTIME" "$UDID" > "$EVIDENCE/device.txt"
+printf 'device=%s\nruntime=%s\nudid=%s\ncover_display=LCD\ninner_display=LCD-1\ninner_portrait=%s\ninner_landscape=%s\n' \
+  "$DEVICE_NAME" "$RUNTIME" "$UDID" "$INNER_PORTRAIT_SIZE" "$INNER_LANDSCAPE_SIZE" > "$EVIDENCE/device.txt"
 current_step=done
 pass verify

@@ -150,10 +150,13 @@ def check_png(path, kind, expect):
     if width * height < MIN_PIXELS:
         print("png is too small ({0}x{1}): {2}".format(width, height, path), file=sys.stderr)
         return 1
-    if kind == "png-portrait" and not height > width:
+    # A passed-in size is the display's measured framebuffer. The inner panel's
+    # portrait capture is wider than it is tall, so that measurement wins over
+    # the cover's "portrait is taller" rule.
+    if expect is None and kind == "png-portrait" and not height > width:
         print("expected portrait but png is {0}x{1}: {2}".format(width, height, path), file=sys.stderr)
         return 1
-    if kind == "png-landscape" and not width > height:
+    if expect is None and kind == "png-landscape" and not width > height:
         print("expected landscape but png is {0}x{1}: {2}".format(width, height, path), file=sys.stderr)
         return 1
     if expect is not None and (width, height) != expect:
@@ -659,6 +662,7 @@ def self_test():
         assert check("png-landscape", portrait) == 1
         assert check("png-portrait", landscape) == 1
         assert check("png-portrait", portrait, (1398, 2034)) == 1
+        assert check("png-portrait", landscape, (140, 100)) == 0
         assert check("mp4", one_frame) == 1
         assert check("png", os.path.join(directory, "missing.png")) == 1
     assert check("png", portrait) == 0

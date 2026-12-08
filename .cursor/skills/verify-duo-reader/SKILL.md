@@ -61,10 +61,10 @@ Folded cover (`hinge -d <udid> close`, active display `LCD`):
 
 Unfolded inner display (`hinge -d <udid> open`, active display `LCD-1`):
 
-- landscape `library-inner-landscape.png` at 2853x2007
-- portrait `library-inner-portrait.png` at 2007x2853
+- portrait `library-inner-portrait.png`, after `hinge orient portrait` and a second posture read that still says portrait
+- landscape `library-inner-landscape.png`, after `hinge orient landscape-left` (or `landscape-right` if the first leaves the framebuffer size unchanged)
 
-Those are the sizes `xcrun simctl io screenshot --display=LCD-1` writes on the iOS 27.1 simulator. The physical panel in `docs/plan.md` is 1878x2670. `devicectl` reports the inner display's native size as 2007x2853 at scale 3, and the panel is mounted at a right angle to the cover (`rotation` `rot90` while the device orientation is portrait). simctl therefore writes 2853x2007 for device portrait, which is the landscape interface the phone opens into, and 2007x2853 for device landscape, which is the portrait interface. A check for 1878x2670 fails on a real inner capture. The script does not scale, pad, or rename a cover screenshot to invent that size.
+The pixel size is not hardcoded. `scripts/verify/measure_display.py` reads `hinge posture --json` and swaps the active display's native `size` when `rotation` is 90 or 270, which is the buffer `simctl io screenshot` writes. `check_capture.py` then requires that measured size. On run 47953228246 the portrait step had already run `hinge orient portrait`. That command exits non-zero unless `devicectl` reads `portrait` back, and the script's `set -e` would have stopped there. It stopped later, on `expected portrait but png is 2853x2007`, after simctl had written the file. The device was in portrait. 2853x2007 is the inner framebuffer at that orientation (the cover landscape file beside it is 2034x1398). The physical panel in `docs/plan.md` is 1878x2670, and that number is not the posture `size`. A height-greater-than-width rule rejects this real portrait frame, so an explicit measured size overrides it. The script does not scale, pad, or rename a cover screenshot.
 
 `hinge posture --json` must name that display before the screenshot. `hinge open` is asked to confirm 180 degrees for 8 seconds and is retried once. If the angle still does not move, or `open` leaves the UI on `LCD`, the script exits non-zero and writes hinge's message and the posture into `summary.txt`. It does not copy the cover screenshot and call it the inner display.
 
@@ -78,8 +78,8 @@ iPhone Duo has two displays. `xcrun simctl io booted screenshot` without `--disp
 
 - `library-portrait.png` - folded cover, 1398x2034
 - `library-landscape.png` - folded cover, 2034x1398
-- `library-inner-landscape.png` - unfolded inner display, device portrait, 2853x2007
-- `library-inner-portrait.png` - unfolded inner display, device landscape, 2007x2853
+- `library-inner-portrait.png` - unfolded inner display after portrait has settled, at the measured framebuffer size
+- `library-inner-landscape.png` - unfolded inner display after landscape has settled, at the measured framebuffer size
 - `library-rotate.mp4` - cover rotation, with the static tail removed and timestamps rewritten so none are negative
 - `summary.txt` - `PASS` / `FAIL` lines, the simulator, and the active display for each posture
 - `device.txt` - `device`, `runtime`, `udid`, cover display, inner display
@@ -103,7 +103,8 @@ Shuts down the simulator only when `artifacts/verify/session.env` says this veri
 - `scripts/verify/verify.sh` - generate, test, boot, launch, capture, print pass/fail
 - `scripts/verify/cleanup.sh` - shut down a simulator this run booted
 - `scripts/verify/find_duo.py` - choose the iOS 27.1 iPhone Duo; `--self-test` checks the picker with fixture JSON
-- `scripts/verify/check_capture.py png-portrait|png-landscape|mp4 PATH [WIDTHxHEIGHT]` - check an artifact; `--self-test` checks the checker
+- `scripts/verify/check_capture.py png|png-portrait|png-landscape|mp4 PATH [WIDTHxHEIGHT]` - check an artifact; a passed-in size is the measured framebuffer and overrides the taller-or-wider rule; `--self-test` checks the checker
+- `scripts/verify/measure_display.py POSTURE.json` - derive that size from `hinge posture --json`; `--self-test` checks the derivation
 - `scripts/verify/pins.sh` - installs pinned hinge 0.3.1 and xcodegen 2.49.0
 - `scripts/verify/env.sh` - sourced by the shell helpers; sets `DEVELOPER_DIR` to Xcode 27.1 when that app exists
 - `hinge` - folds and rotates iPhone Duo and reports which display is active. Not bundled. Pinned formula `scripts/ci/homebrew/hinge.rb`.

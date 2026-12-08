@@ -71,6 +71,7 @@ jobs:
         run: |
           python3 scripts/verify/find_duo.py --self-test
           python3 scripts/verify/check_capture.py --self-test
+          python3 scripts/verify/measure_display.py --self-test
           bash -n scripts/verify/doctor.sh
           bash -n scripts/verify/verify.sh
           bash -n scripts/verify/cleanup.sh
